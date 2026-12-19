@@ -239,6 +239,7 @@ class Repository:
         message: str,
         actor: str = "system",
         payload: dict[str, Any] | None = None,
+        occurred_at: datetime | None = None,
     ) -> None:
         with self.db.session() as session:
             session.add(
@@ -248,7 +249,7 @@ class Repository:
                     actor=actor,
                     message=message,
                     payload_json=json.dumps(payload or {}, default=str),
-                    occurred_at=utc_now(),
+                    occurred_at=occurred_at or utc_now(),
                 )
             )
             session.commit()
