@@ -45,7 +45,11 @@ def create_app(
     app.state.orchestrator = orch
 
     def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
-        if cfg.admin_api_token and x_admin_token != cfg.admin_api_token:
+        # Fail closed: an unset token must never turn authentication off.
+        if not cfg.admin_api_token or x_admin_token is None:
+            raise HTTPException(status_code=401, detail="Admin authentication is not configured")
+        import hmac
+        if not hmac.compare_digest(x_admin_token, cfg.admin_api_token):
             raise HTTPException(status_code=401, detail="Invalid or missing X-Admin-Token")
 
     @app.get("/health")
@@ -58,21 +62,21 @@ def create_app(
             "uptime_seconds": round(orch.uptime_seconds(), 2),
         }
 
-    @app.get("/status")
+    @app.get("/status")(dependencies=[Depends(require_admin)])
     def status() -> dict[str, Any]:
         return orch.get_status()
 
-    @app.get("/slots")
+    @app.get("/slots")(dependencies=[Depends(require_admin)])
     def slots() -> dict[str, Any]:
         latest = orch.get_latest_slots()
         return {"count": len(latest), "slots": [s.model_dump(mode="json") for s in latest]}
 
-    @app.get("/best")
+    @app.get("/best")(dependencies=[Depends(require_admin)])
     def best() -> dict[str, Any]:
         pair = orch.get_best_pair()
         return {"best_pair": pair.model_dump(mode="json") if pair else None}
 
-    @app.get("/screenshots")
+    @app.get("/screenshots")(dependencies=[Depends(require_admin)])
     def screenshots(limit: int = Query(default=20, ge=1, le=200)) -> dict[str, Any]:
         records = orch.repo.list_evidence(limit=limit)
         return {
@@ -92,7 +96,7 @@ def create_app(
             ],
         }
 
-    @app.get("/rate")
+    @app.get("/rate")(dependencies=[Depends(require_admin)])
     def rate() -> dict[str, Any]:
         in_cd, until = orch.scheduler.is_in_cooldown()
         events = orch.repo.list_rate_limit_events(limit=20)
@@ -111,7 +115,7 @@ def create_app(
             ],
         }
 
-    @app.get("/history")
+    @app.get("/history")(dependencies=[Depends(require_admin)])
     def history(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
         diffs = orch.repo.list_slot_diffs(limit=limit, meaningful_only=True)
         return {
@@ -128,7 +132,7 @@ def create_app(
             ],
         }
 
-    @app.get("/report")
+    @app.get("/report")(dependencies=[Depends(require_admin)])
     def report() -> dict[str, Any]:
         return build_daily_report(orch).model_dump(mode="json")
 
@@ -171,9 +175,14 @@ def create_app(
         update: dict[str, Any],
         x_telegram_bot_api_secret_token: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        if (
-            cfg.telegram_webhook_secret
-            and x_telegram_bot_api_secret_token != cfg.telegram_webhook_secret
+        # Webhook security is mandatory whenever this endpoint is enabled.
+        if not cfg.telegram_webhook_secret or not cfg.telegram_chat_id:
+            raise HTTPException(status_code=503, detail="Telegram webhook is not securely configured")
+        if not x_telegram_bot_api_secret_token:
+            raise HTTPException(status_code=401, detail="Missing Telegram webhook secret")
+        import hmac
+        if not hmac.compare_digest(
+            x_telegram_bot_api_secret_token, cfg.telegram_webhook_secret
         ):
             raise HTTPException(status_code=401, detail="Invalid Telegram webhook secret")
 
@@ -184,11 +193,14 @@ def create_app(
         from_user = message.get("from") or {}
         actor = str(from_user.get("username") or from_user.get("id") or "telegram-user")
 
-        if cfg.telegram_chat_id and chat_id != str(cfg.telegram_chat_id):
+        if chat_id != str(cfg.telegram_chat_id):
             raise HTTPException(status_code=403, detail="Unauthorized Telegram chat")
         if not text:
             return {"ok": True, "ignored": True}
 
+        # Restrict every command (including read-only commands) to configured operators.
+        if actor not in set(cfg.authorized_operator_ids):
+            raise HTTPException(status_code=403, detail="Unauthorized Telegram operator")
         reply = cmd_handler.handle(text, actor=actor)
         if chat_id:
             return {
