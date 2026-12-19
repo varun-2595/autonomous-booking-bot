@@ -205,6 +205,7 @@ class AppointmentOrchestrator:
                 observation.appointment_type,
                 reason,
                 observation.screenshot_content_type,
+                redacted_verified=observation.screenshot_redacted,
             )
         if diff.is_meaningful:
             self.notifier.notify(
@@ -366,6 +367,7 @@ class AppointmentOrchestrator:
                         appt_type,
                         reason,
                         obs.screenshot_content_type,
+                        redacted_verified=obs.screenshot_redacted,
                     )
 
         self.watchdog.mark_window_completed()
@@ -752,7 +754,18 @@ class AppointmentOrchestrator:
         appointment_type: AppointmentType | None,
         reason: EvidenceReason,
         content_type: str = "image/png",
+        redacted_verified: bool = False,
     ) -> None:
+        if not redacted_verified:
+            self.repo.record_audit(
+                category="evidence",
+                event_type="SCREENSHOT_SKIPPED_UNREDACTED",
+                message=(
+                    f"Skipped screenshot for {location} ({reason.value}); "
+                    "redaction was not explicitly verified."
+                ),
+            )
+            return
         stored = self.evidence.store(
             raw_bytes=raw_bytes,
             scan_id=scan_id,
@@ -760,6 +773,7 @@ class AppointmentOrchestrator:
             appointment_type=appointment_type,
             reason=reason,
             content_type=content_type,
+            redacted_verified=redacted_verified,
         )
         if stored.should_notify_telegram and not stored.deduplicated:
             caption = f"{location} | {appointment_type.value if appointment_type else 'N/A'} | {reason.value}"
