@@ -1,0 +1,30 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+
+# Local runtime state & encrypted evidence
+data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.enc
+
+# Python build/cache artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+
+# OS / editor artifacts
+.DS_Store
+.vscode/
+.idea/

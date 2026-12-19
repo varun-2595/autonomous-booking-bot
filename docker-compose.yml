@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: h1b_agent
+      POSTGRES_USER: h1b_agent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U h1b_agent"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  agent:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      H1B_AGENT_APP_ENV: production
+      H1B_AGENT_DATABASE_URL: postgresql+psycopg://h1b_agent:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/h1b_agent
+      H1B_AGENT_REDIS_URL: redis://redis:6379/0
+      H1B_AGENT_SECRETS_PROVIDER: ${H1B_AGENT_SECRETS_PROVIDER:-env}
+      H1B_AGENT_AWS_REGION: ${H1B_AGENT_AWS_REGION:-ap-south-1}
+      H1B_AGENT_AWS_SECRET_NAME: ${H1B_AGENT_AWS_SECRET_NAME:-h1b-appointment-agent/runtime}
+      H1B_AGENT_PORTAL_ADAPTER: manual
+      H1B_AGENT_PORTAL_TERMS_VERIFIED: "false"
+      H1B_AGENT_PERMITTED_SOURCE_VERIFIED: "false"
+      H1B_AGENT_PAIRING_RULES_VERIFIED: "false"
+      H1B_AGENT_AUTOMATED_POLLING_ENABLED: "false"
+      H1B_AGENT_AUTO_BOOKING_ENABLED: "false"
+      H1B_AGENT_TIMEZONE: Asia/Kolkata
+      H1B_AGENT_ADMIN_API_TOKEN: ${H1B_AGENT_ADMIN_API_TOKEN:?Set H1B_AGENT_ADMIN_API_TOKEN in .env}
+      H1B_AGENT_EVIDENCE_ENCRYPTION_KEY: ${H1B_AGENT_EVIDENCE_ENCRYPTION_KEY:?Set H1B_AGENT_EVIDENCE_ENCRYPTION_KEY in .env}
+      H1B_AGENT_TELEGRAM_BOT_TOKEN: ${H1B_AGENT_TELEGRAM_BOT_TOKEN:-}
+      H1B_AGENT_TELEGRAM_CHAT_ID: ${H1B_AGENT_TELEGRAM_CHAT_ID:-}
+      H1B_AGENT_TELEGRAM_WEBHOOK_SECRET: ${H1B_AGENT_TELEGRAM_WEBHOOK_SECRET:-}
+      H1B_AGENT_SMTP_HOST: ${H1B_AGENT_SMTP_HOST:-}
+      H1B_AGENT_SMTP_PORT: ${H1B_AGENT_SMTP_PORT:-587}
+      H1B_AGENT_SMTP_USERNAME: ${H1B_AGENT_SMTP_USERNAME:-}
+      H1B_AGENT_SMTP_PASSWORD: ${H1B_AGENT_SMTP_PASSWORD:-}
+      H1B_AGENT_SMTP_SENDER: ${H1B_AGENT_SMTP_SENDER:-}
+      H1B_AGENT_EMAIL_RECIPIENTS: ${H1B_AGENT_EMAIL_RECIPIENTS:-[]}
+    ports:
+      - "8000:8000"
+    volumes:
+      - evidence_data:/app/data/evidence
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  pgdata:
+  redisdata:
+  evidence_data:

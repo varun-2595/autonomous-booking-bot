@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "h1b-appointment-agent"
+version = "2.0.0"
+description = "Compliance-gated US H-1B appointment monitoring, optimization, and booking orchestration framework"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.111.0",
+    "uvicorn>=0.30.0",
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.3.0",
+    "SQLAlchemy>=2.0.30",
+    "redis>=5.0.0",
+    "cryptography>=42.0.0",
+    "APScheduler>=3.10.0",
+    "structlog>=24.1.0",
+    "httpx>=0.27.0",
+    "python-telegram-bot>=21.0",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1.0"]
+aws = ["boto3>=1.34.0"]
+dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+asyncio_mode = "auto"

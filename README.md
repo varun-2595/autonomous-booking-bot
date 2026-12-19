@@ -1,2 +1,99 @@
-# autonomous-booking-bot
-Autonomous Booking Bot
+# US H-1B Appointment Agent (Revised V2 — Compliance-Gated Architecture)
+
+A deterministic, compliance-gated appointment monitoring, pairing optimization, evidence, alerting, and booking-orchestration framework built with Python, FastAPI, SQLAlchemy 2.0 (PostgreSQL / SQLite), Redis, Fernet encryption, APScheduler, and Telegram/email integrations.
+
+> **Important Compliance Finding (Gates #1 & #2):**  
+> As of this build, **`usvisascheduling.com` / USTravelDocs Terms of Use explicitly prohibit automated access, bots, crawlers, scripts, and unauthorized browser extensions**. Automated activity triggers `Access Limitation` blocks (24 hours to weeks) and risks appointment cancellation.  
+> Accordingly, this repository **intentionally omits any live `usvisascheduling.com` browser automation, login scripting, scraping, stealth, CAPTCHA/MFA bypass, fingerprint spoofing, proxy/IP rotation, or rate-limit evasion**. By default it runs in safe **`manual` snapshot mode** (human-in-the-loop), plus a **`mock` simulator** for end-to-end verification of all orchestration, safety, and recovery flows.
+
+## Architecture Overview
+
+```mermaid
+flowchart TD
+    A[INITIALIZED] --> B[AUTHORIZED_SESSION]
+    B --> C[AVAILABILITY_SCAN]
+    C --> D[MATCH_FOUND]
+    D --> E[REVALIDATE]
+    E --> F[OFC_BOOKING]
+    F --> G[OFC_CONFIRMED]
+    G --> H[CONSULAR_BOOKING]
+    H --> I[BOTH_CONFIRMED]
+
+    C -.-> HC[HUMAN_CHECKPOINT]
+    F -.-> BU[BOOKING_UNCERTAIN]
+    H -.-> BU
+    BU -.-> G
+    BU -.-> I
+    C -.-> RL[RATE_LIMITED]
+    B -.-> REC[RECOVERY]
+    A -.-> ES[EMERGENCY_STOP]
+    A -.-> PA[PAUSED]
+```
+
+## Compliance Gates Status (Section 10)
+
+| Gate | Requirement | Current Status |
+|------|-------------|----------------|
+| 1 | Verify official portal terms & automation restrictions | **BLOCKED for live automation** — `usvisascheduling.com` prohibits bots/scripts/extensions |
+| 2 | Confirm permitted availability source & booking interface | **Manual mode only** (`ManualSnapshotAdapter`) + `MockPortalAdapter` for tests; `AuthorizedBrowserProvider` interface left unimplemented |
+| 3 | Validate official appointment pairing & location rules | Verified as configurable defaults: OFC precedes Consular, tied pair, cross-city allowed where portal permits (hub concentration varies live) |
+| 4 | Configure credentials securely | `EnvSecretsProvider` + `AwsSecretsManagerProvider` + automatic `structlog` redaction processor |
+| 5 | Test read-only login and availability discovery | Covered via `ManualSnapshotAdapter` & `MockPortalAdapter` |
+| 6 | Test slot change detection, session recovery, watchdog | Verified in `pytest` suite |
+| 7 | Test idempotency, locking, emergency stop | Verified in `pytest` suite (including lock hold on `BOOKING_UNCERTAIN` and restart persistence) |
+| 8 | Validate Telegram screenshot deduplication and retention | Verified in `pytest` suite (Fernet-encrypted, zlib-compressed, SHA-256 deduplicated, retention pruning) |
+| 9 | Enable auto-booking only if expressly permitted | **Fail-closed (`false`)** — `ComplianceGate` rejects booking unless all flags, adapter capability, and `applicant_authorization_id` pass |
+
+## Implemented Features (Sections 3–9)
+
+- **A. Slot Change Detection** (`change_detector.py`): Timestamped observations and diffs (`ADDED`, `REMOVED`, `DATE_CHANGED`, `TIME_CHANGED`) persisted in SQL; meaningful-change gating suppresses repeat alerts.
+- **B. Idempotency Protection** (`idempotency.py`): Deterministic SHA-256 keys per `(authorization_id, pair_key, step)`, duplicate prevention across retries/restarts, and `BOOKING_UNCERTAIN` reconciliation before retrying.
+- **C. Session Health Monitor** (`session_monitor.py`): Tracks validity, expiry, navigation state, and failures using one-way SHA-256 session references (no plaintext tokens, passwords, OTPs, or security answers logged or stored).
+- **D. Watchdog** (`watchdog.py`): Heartbeat monitoring, missed-window detection, safe component restart hooks with bounded attempts, and escalation logging.
+- **E. Persistent Emergency Stop** (`emergency_stop.py`): DB-persisted `EMERGENCY_STOP` survives process restarts and requires an authorized operator plus explicit `CONFIRM_RESUME`.
+- **F. Distributed Booking Lock** (`locking.py`): Redis `SET NX EX` + Lua-atomic release (with thread-safe local fallback), audit log table, and refusal to release while `BOOKING_UNCERTAIN` remains unresolved.
+- **Deterministic Optimizer** (`optimizer.py`): Pure rule engine (no LLM): (1) earliest valid Consular slot, (2) earliest compatible OFC slot, (3) same-centre tie-breaker; configurable ordering, gap bounds, horizon (default 60 days), and location allow-lists.
+- **Encrypted Evidence Store** (`evidence.py`): `zlib` compression + Fernet authenticated encryption + SHA-256 deduplication + retention pruning + policy gating (initial location snapshot, meaningful change, failures, and confirmation proof only).
+- **Monitoring Scheduler** (`scheduler.py`): Minute `23/26` and `53/56` heuristic windows + bounded randomized intervals, **strictly gated** behind `polling_permitted`, hourly request budget, and hard rate-limit cooldowns.
+- **Notifications & Commands** (`notifications.py`): Telegram Bot API + SMTP email with deduplication and secret redaction, daily **23:59 `Asia/Kolkata`** report, and commands `/status`, `/slots`, `/best`, `/screenshots`, `/rate`, `/history`, `/report`, `/health`, `/pause`, `/resume`, `/stop`.
+- **FastAPI Admin & Health API** (`api.py`): `/health`, `/status`, `/slots`, `/best`, `/screenshots`, `/rate`, `/history`, `/report`, `/manual/snapshots`, `/scan`, `/pause`, `/resume`, `/stop`.
+
+## Cloud 24x7 Deployment
+
+This service is designed to run continuously on a cloud host (e.g., AWS EC2/ECS, GCP Cloud Run/Compute Engine, DigitalOcean Droplet, Render, or Railway) rather than locally:
+
+- **Lifespan-managed 24x7 scheduler (`main.py`):** `uvicorn h1b_agent.main:create_cloud_app --factory` starts APScheduler inside FastAPI's lifespan for:
+  - `watchdog_check` (default every 60s) with notification escalation
+  - `scheduled_scan_tick` (default every 60s; safe no-op unless `ComplianceGate` permits polling)
+  - `daily_report_ist` (23:59 `Asia/Kolkata`)
+  - `evidence_retention_prune` (daily 03:15 `Asia/Kolkata`)
+- **Telegram webhook (`POST /telegram/webhook`):** Handles all 11 commands over HTTPS on 24x7 servers without polling conflicts; verifies `X-Telegram-Bot-Api-Secret-Token` and restricts access to `H1B_AGENT_TELEGRAM_CHAT_ID`.
+- **Container resilience (`Dockerfile` + `docker-compose.yml`):** Includes `psycopg[binary]` and `boto3`, container `HEALTHCHECK`, `$PORT` binding, `--proxy-headers`, `restart: unless-stopped`, JSON log rotation, and required secret env vars (`POSTGRES_PASSWORD`, `H1B_AGENT_ADMIN_API_TOKEN`, `H1B_AGENT_EVIDENCE_ENCRYPTION_KEY`).
+- **CI (`.github/workflows/ci.yml`):** Runs `pytest -v` on every push/PR to `main`.
+
+### Deploying on a Cloud VM with Docker Compose
+
+```bash
+cp .env.example .env
+# Populate POSTGRES_PASSWORD, H1B_AGENT_ADMIN_API_TOKEN,
+# H1B_AGENT_EVIDENCE_ENCRYPTION_KEY, and notification secrets.
+docker compose up -d --build
+curl http://127.0.0.1:8000/health
+```
+
+Register your Telegram webhook over HTTPS (behind TLS / reverse proxy or managed platform):
+
+```bash
+curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+  -d "url=https://<YOUR-DOMAIN>/telegram/webhook" \
+  -d "secret_token=<H1B_AGENT_TELEGRAM_WEBHOOK_SECRET>"
+```
+
+### Local Development & Testing
+
+```bash
+# Run unit and integration tests (uses SQLite in tmp_path + MockPortalAdapter)
+pytest -v
+```
+
+In production cloud deployments, set `H1B_AGENT_SECRETS_PROVIDER=aws` (recommended with AWS Secrets Manager), attach persistent storage or object backup for `/app/data/evidence`, terminate TLS in front of port `8000`, and keep `H1B_AGENT_PORTAL_TERMS_VERIFIED=false` and `H1B_AGENT_PORTAL_ADAPTER=manual` unless written confirmation of permitted automated access exists.
