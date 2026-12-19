@@ -154,16 +154,22 @@ def create_app(
 
     @app.post("/pause", dependencies=[Depends(require_admin)])
     def pause(payload: ControlRequest) -> dict[str, Any]:
+        if payload.actor not in set(cfg.authorized_operator_ids):
+            raise HTTPException(status_code=403, detail="Unauthorized operator")
         orch.pause(actor=payload.actor, reason=payload.reason)
         return {"status": "PAUSED"}
 
     @app.post("/stop", dependencies=[Depends(require_admin)])
     def stop(payload: ControlRequest) -> dict[str, Any]:
+        if payload.actor not in set(cfg.authorized_operator_ids):
+            raise HTTPException(status_code=403, detail="Unauthorized operator")
         orch.emergency_stop(actor=payload.actor, reason=payload.reason)
         return {"status": "EMERGENCY_STOP"}
 
     @app.post("/resume", dependencies=[Depends(require_admin)])
     def resume(payload: ControlRequest) -> dict[str, Any]:
+        if payload.actor not in set(cfg.authorized_operator_ids):
+            raise HTTPException(status_code=403, detail="Unauthorized operator")
         try:
             orch.resume(actor=payload.actor, confirm_token=payload.confirm_token)
         except UnauthorizedControlError as exc:
@@ -176,7 +182,11 @@ def create_app(
         x_telegram_bot_api_secret_token: str | None = Header(default=None),
     ) -> dict[str, Any]:
         # Webhook security is mandatory whenever this endpoint is enabled.
-        if not cfg.telegram_webhook_secret or not cfg.telegram_chat_id:
+        if (
+            not cfg.telegram_webhook_secret
+            or not cfg.telegram_chat_id
+            or not cfg.authorized_telegram_user_ids
+        ):
             raise HTTPException(status_code=503, detail="Telegram webhook is not securely configured")
         if not x_telegram_bot_api_secret_token:
             raise HTTPException(status_code=401, detail="Missing Telegram webhook secret")
@@ -191,10 +201,13 @@ def create_app(
         chat = message.get("chat") or {}
         chat_id = str(chat.get("id") or "")
         from_user = message.get("from") or {}
-        actor = str(from_user.get("username") or from_user.get("id") or "telegram-user")
+        telegram_user_id = str(from_user.get("id") or "")
+        actor = str(from_user.get("username") or telegram_user_id or "telegram-user")
 
         if chat_id != str(cfg.telegram_chat_id):
             raise HTTPException(status_code=403, detail="Unauthorized Telegram chat")
+        if telegram_user_id not in set(cfg.authorized_telegram_user_ids):
+            raise HTTPException(status_code=403, detail="Unauthorized Telegram user")
         if not text:
             return {"ok": True, "ignored": True}
 
