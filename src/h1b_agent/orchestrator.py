@@ -317,7 +317,7 @@ class AppointmentOrchestrator:
                     # Enforce the request budget immediately before EVERY outbound
                     # availability call, not once per scan. This prevents a 5x2
                     # location/type loop from overshooting the configured budget.
-                    allowed, budget_reason = self.scheduler.can_issue_request()
+                    allowed, budget_reason = self.scheduler.consume_request()
                     if not allowed:
                         self._safe_transition(AgentState.RATE_LIMITED, reason=budget_reason)
                         return {
@@ -326,7 +326,6 @@ class AppointmentOrchestrator:
                             "scan_id": scan_id,
                             "requests_completed": changes_detected,
                         }
-                    self.scheduler.record_request()
                     obs = self.adapter.fetch_availability(
                         scan_id=scan_id,
                         location=location,
