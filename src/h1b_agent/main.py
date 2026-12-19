@@ -49,9 +49,16 @@ def build_scheduler(orchestrator: AppointmentOrchestrator) -> BackgroundSchedule
         max_instances=1,
         coalesce=True,
     )
+    # Run only in the configured community-reported priority minutes. This is
+    # not a claim that the portal releases slots on this cadence; the compliance
+    # gate and shared request budget still control every outbound request.
     scheduler.add_job(
         orchestrator.run_scheduled_tick,
-        IntervalTrigger(seconds=settings.scan_tick_interval_seconds),
+        CronTrigger(
+            minute=",".join(str(m) for m in settings.priority_window_check_minutes),
+            second=0,
+            timezone=settings.tz,
+        ),
         id="scheduled_scan_tick",
         replace_existing=True,
         max_instances=1,
