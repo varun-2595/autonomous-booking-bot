@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
@@ -10,6 +10,9 @@ from h1b_agent.api import create_app
 from h1b_agent.config import Settings
 from h1b_agent.db import Database, Repository
 from h1b_agent.locking import InMemoryBookingLock
+from h1b_agent.models import utc_now
+from h1b_agent.session_monitor import SessionHealthMonitor
+from h1b_agent.watchdog import Watchdog
 
 
 def test_unconfigured_admin_auth_fails_closed(tmp_path):
@@ -49,3 +52,29 @@ def test_force_release_cannot_release_another_workers_lock(tmp_path):
     assert lock.release("worker-b", force=True) is False
     assert lock.current_owner() == "worker-a"
     assert lock.release("worker-a", force=True) is True
+
+
+def test_session_idle_timeout_is_enforced(tmp_path):
+    db = Database(f"sqlite:///{tmp_path / 'session.db'}")
+    db.create_schema()
+    monitor = SessionHealthMonitor(Repository(db), max_idle_seconds=60)
+    monitor.update(authenticated=True, navigation_state="authenticated", expires_at=None)
+    assert monitor.is_usable()
+    assert not monitor.is_usable(now=utc_now() + timedelta(seconds=61))
+
+
+def test_watchdog_heartbeat_and_completed_window_survive_restart(tmp_path):
+    db = Database(f"sqlite:///{tmp_path / 'watchdog.db'}")
+    db.create_schema()
+    repo = Repository(db)
+    old = utc_now() - timedelta(minutes=10)
+    first = Watchdog(repo, stall_threshold_seconds=60, missed_window_seconds=120)
+    first.register_component("adapter")
+    first.heartbeat("adapter", at=old)
+    first.mark_window_completed(at=old)
+
+    restarted = Watchdog(repo, stall_threshold_seconds=60, missed_window_seconds=120)
+    restarted.register_component("adapter")
+    status = restarted.evaluate(now=utc_now(), expect_monitoring_windows=True)
+    assert "adapter" in status.stalled_components
+    assert status.missed_window is True
