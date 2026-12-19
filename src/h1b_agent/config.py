@@ -95,6 +95,7 @@ class Settings(BaseSettings):
     telegram_bot_token: str | None = None
     telegram_chat_id: str | None = None
     telegram_webhook_secret: str | None = None
+    authorized_telegram_user_ids: list[str] = Field(default_factory=list)
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None
@@ -133,6 +134,16 @@ class Settings(BaseSettings):
         ]
         if prohibited:
             raise ValueError(f"Prohibited automation controls requested: {', '.join(prohibited)}")
+        if self.app_env == "production" and not self.admin_api_token:
+            raise ValueError("admin_api_token is required in production")
+        if self.telegram_bot_token and (
+            not self.telegram_chat_id
+            or not self.telegram_webhook_secret
+            or not self.authorized_telegram_user_ids
+        ):
+            raise ValueError(
+                "Telegram requires chat_id, webhook_secret, and authorized_telegram_user_ids"
+            )
         return self
 
     @property
