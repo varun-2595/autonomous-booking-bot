@@ -62,21 +62,21 @@ def create_app(
             "uptime_seconds": round(orch.uptime_seconds(), 2),
         }
 
-    @app.get("/status")(dependencies=[Depends(require_admin)])
+    @app.get("/status", dependencies=[Depends(require_admin)])
     def status() -> dict[str, Any]:
         return orch.get_status()
 
-    @app.get("/slots")(dependencies=[Depends(require_admin)])
+    @app.get("/slots", dependencies=[Depends(require_admin)])
     def slots() -> dict[str, Any]:
         latest = orch.get_latest_slots()
         return {"count": len(latest), "slots": [s.model_dump(mode="json") for s in latest]}
 
-    @app.get("/best")(dependencies=[Depends(require_admin)])
+    @app.get("/best", dependencies=[Depends(require_admin)])
     def best() -> dict[str, Any]:
         pair = orch.get_best_pair()
         return {"best_pair": pair.model_dump(mode="json") if pair else None}
 
-    @app.get("/screenshots")(dependencies=[Depends(require_admin)])
+    @app.get("/screenshots", dependencies=[Depends(require_admin)])
     def screenshots(limit: int = Query(default=20, ge=1, le=200)) -> dict[str, Any]:
         records = orch.repo.list_evidence(limit=limit)
         return {
@@ -96,7 +96,7 @@ def create_app(
             ],
         }
 
-    @app.get("/rate")(dependencies=[Depends(require_admin)])
+    @app.get("/rate", dependencies=[Depends(require_admin)])
     def rate() -> dict[str, Any]:
         in_cd, until = orch.scheduler.is_in_cooldown()
         events = orch.repo.list_rate_limit_events(limit=20)
@@ -115,7 +115,7 @@ def create_app(
             ],
         }
 
-    @app.get("/history")(dependencies=[Depends(require_admin)])
+    @app.get("/history", dependencies=[Depends(require_admin)])
     def history(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
         diffs = orch.repo.list_slot_diffs(limit=limit, meaningful_only=True)
         return {
@@ -132,7 +132,7 @@ def create_app(
             ],
         }
 
-    @app.get("/report")(dependencies=[Depends(require_admin)])
+    @app.get("/report", dependencies=[Depends(require_admin)])
     def report() -> dict[str, Any]:
         return build_daily_report(orch).model_dump(mode="json")
 
