@@ -194,7 +194,10 @@ class Database:
             row = session.get(SystemControlORM, 1)
             if row is None:
                 session.add(SystemControlORM(id=1, updated_at=utc_now()))
-                session.commit()
+            budget = session.get(RequestBudgetORM, 1)
+            if budget is None:
+                session.add(RequestBudgetORM(id=1, window_started_at=utc_now(), request_count=0))
+            session.commit()
 
     def session(self) -> Session:
         return self.session_factory()
