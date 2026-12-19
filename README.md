@@ -97,3 +97,16 @@ pytest -v
 ```
 
 In production cloud deployments, set `H1B_AGENT_SECRETS_PROVIDER=aws` (recommended with AWS Secrets Manager), attach persistent storage or object backup for `/app/data/evidence`, terminate TLS in front of port `8000`, and keep `H1B_AGENT_PORTAL_TERMS_VERIFIED=false` and `H1B_AGENT_PORTAL_ADAPTER=manual` unless written confirmation of permitted automated access exists.
+
+
+## Hardening update (December 2026)
+
+The hardening branch adds fail-closed admin authentication, protects sensitive read endpoints, and requires a configured Telegram webhook secret, chat ID, and numeric sender-ID allowlist. Set `H1B_AGENT_AUTHORIZED_TELEGRAM_USER_IDS` to the Telegram numeric user IDs allowed to issue commands. In production, `H1B_AGENT_ADMIN_API_TOKEN` is mandatory. API control requests must also identify an operator listed in `H1B_AGENT_AUTHORIZED_OPERATOR_IDS`.
+
+The hourly request budget is stored in the database and consumed atomically immediately before each availability request, so a multi-location scan cannot spend the full budget based on a single preflight check. The scheduler runs the configured priority minutes (defaults 26 and 56) in IST; these remain unverified community heuristics, not guaranteed portal release times. Randomized checks and the 23/53 session-preparation workflow are not enabled by this scheduler yet.
+
+Screenshot evidence is fail-closed: it is neither stored nor sent to Telegram unless the supplied image is explicitly marked as redacted and verified. Manual snapshot clients may set `screenshot_redacted=true` only after removing applicant identifiers, account details, barcodes, tokens, and other sensitive data. Adapter-provided raw evidence remains skipped until a verified redaction pipeline is available.
+
+Session idle timeout is enforced. Watchdog heartbeats, completed-window markers, and restart-attempt audit events are persisted. Automatic component restart handlers are still not wired, so watchdog alerts require operator intervention. Booking lock release always verifies the owner and cannot bypass unresolved transactions, including through the legacy `force` argument.
+
+These changes do not introduce live portal access. The manual/mock adapter boundary and all existing compliance gates remain in place.
