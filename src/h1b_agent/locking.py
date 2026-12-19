@@ -68,6 +68,8 @@ class InMemoryBookingLock(BookingLock):
         self._held_for_uncertain: bool = False
 
     def _clear_if_expired(self) -> None:
+        if self._held_for_uncertain and not self._has_uncertain_hold():
+            self._held_for_uncertain = False
         if self._owner is not None and self._expires_at is not None:
             if utc_now() >= self._expires_at and not self._held_for_uncertain and not self._has_uncertain_hold():
                 expired_owner = self._owner
@@ -116,7 +118,7 @@ class InMemoryBookingLock(BookingLock):
             # delete a lock acquired by a different worker.
             if self._owner != owner_id:
                 return False
-            if self._held_for_uncertain or self._has_uncertain_hold():
+            if self._has_uncertain_hold():
                 self.repo.record_lock_audit(
                     self.lock_name,
                     owner_id,
@@ -127,6 +129,7 @@ class InMemoryBookingLock(BookingLock):
                 raise BookingLockHeldError(
                     "Cannot release booking lock while an uncertain booking remains unresolved."
                 )
+            self._held_for_uncertain = False
             self._owner = None
             self._expires_at = None
             self._held_for_uncertain = False
