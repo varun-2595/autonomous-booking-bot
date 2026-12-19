@@ -552,6 +552,7 @@ class Repository:
         stored_bytes: int,
         sent_to_telegram: bool,
         captured_at: datetime,
+        redacted_verified: bool = False,
     ) -> EvidenceRecordORM:
         with self.db.session() as session:
             record = EvidenceRecordORM(
@@ -565,7 +566,7 @@ class Repository:
                 original_bytes=original_bytes,
                 stored_bytes=stored_bytes,
                 sent_to_telegram=sent_to_telegram,
-                redacted_verified=True,
+                redacted_verified=redacted_verified,
                 captured_at=captured_at,
             )
             session.add(record)
