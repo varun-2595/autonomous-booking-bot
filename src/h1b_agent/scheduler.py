@@ -42,7 +42,7 @@ class MonitoringScheduler:
         self.settings = settings
         self.repo = repo
         self._rng = rng or random.Random()
-        self._request_timestamps: deque[datetime] = deque()
+        # Durable repository budget is shared across processes and survives restarts.
 
     def is_in_cooldown(self, now: datetime | None = None) -> tuple[bool, datetime | None]:
         ref = _to_utc(now or utc_now())
@@ -58,19 +58,18 @@ class MonitoringScheduler:
         if in_cooldown and until is not None:
             return False, f"Rate-limit cooldown active until {until.isoformat()}"
 
-        cutoff = ref - timedelta(hours=1)
-        while self._request_timestamps and self._request_timestamps[0] < cutoff:
-            self._request_timestamps.popleft()
-
-        if len(self._request_timestamps) >= self.settings.max_requests_per_hour:
-            return (
-                False,
-                f"Hourly budget reached ({self.settings.max_requests_per_hour}/hr)",
-            )
+        # Read-only preflight; the authoritative atomic check happens in
+        # consume_request immediately before the outbound call.
         return True, "ok"
 
-    def record_request(self, at: datetime | None = None) -> None:
-        self._request_timestamps.append(_to_utc(at or utc_now()))
+    def consume_request(self, at: datetime | None = None) -> tuple[bool, str]:
+        ref = _to_utc(at or utc_now())
+        allowed, count = self.repo.consume_request_budget(
+            self.settings.max_requests_per_hour, now=ref
+        )
+        if not allowed:
+            return False, f"Durable hourly request budget reached ({self.settings.max_requests_per_hour}/hr)"
+        return True, f"request {count}/{self.settings.max_requests_per_hour}"
 
     def record_rate_limit(
         self,
