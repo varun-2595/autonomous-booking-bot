@@ -90,6 +90,7 @@ class Watchdog:
             event_type="HEARTBEAT",
             actor=component,
             message=f"Heartbeat at {beat_at.isoformat()}",
+            occurred_at=beat_at,
         )
 
     def mark_window_completed(self, at: datetime | None = None) -> None:
@@ -99,6 +100,7 @@ class Watchdog:
             category="watchdog",
             event_type="WINDOW_COMPLETED",
             message=f"Monitoring window completed at {completed_at.isoformat()}",
+            occurred_at=completed_at,
         )
 
     @property
