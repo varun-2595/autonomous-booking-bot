@@ -25,7 +25,9 @@ def test_api_manual_mode_workflow_and_auth_controls(tmp_path: Path) -> None:
     headers = {"X-Admin-Token": "secret-admin-token"}
 
     assert client.get("/health").status_code == 200
-    status = client.get("/status").json()
+    # Sensitive GET endpoints require the same admin token as write operations.
+    assert client.get("/status").status_code == 401
+    status = client.get("/status", headers=headers).json()
     assert status["adapter"] == "manual-snapshot"
     assert status["compliance"]["polling_permitted"] is False
     assert status["compliance"]["booking_permitted"] is False
@@ -76,7 +78,8 @@ def test_api_manual_mode_workflow_and_auth_controls(tmp_path: Path) -> None:
         ).status_code
         == 200
     )
-    assert client.get("/report").status_code == 200
+    assert client.get("/report").status_code == 401
+    assert client.get("/report", headers=headers).status_code == 200
 
 
 def test_telegram_webhook_and_cloud_lifespan(tmp_path: Path) -> None:
@@ -93,6 +96,7 @@ def test_telegram_webhook_and_cloud_lifespan(tmp_path: Path) -> None:
         authorized_operator_ids=["admin-1"],
         telegram_chat_id="99999",
         telegram_webhook_secret="hook-secret",
+        authorized_telegram_user_ids=["12345"],
         watchdog_stall_threshold_seconds=30,
     )
     app = create_cloud_app(settings=settings)
@@ -115,7 +119,7 @@ def test_telegram_webhook_and_cloud_lifespan(tmp_path: Path) -> None:
             json={
                 "message": {
                     "chat": {"id": 99999},
-                    "from": {"username": "admin-1"},
+                    "from": {"id": 12345, "username": "admin-1"},
                     "text": "/status",
                 }
             },
