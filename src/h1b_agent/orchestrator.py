@@ -314,6 +314,18 @@ class AppointmentOrchestrator:
                 if self.emergency.is_stopped():
                     return {"status": "EMERGENCY_STOP", "scan_id": scan_id}
                 try:
+                    # Enforce the request budget immediately before EVERY outbound
+                    # availability call, not once per scan. This prevents a 5x2
+                    # location/type loop from overshooting the configured budget.
+                    allowed, budget_reason = self.scheduler.can_issue_request()
+                    if not allowed:
+                        self._safe_transition(AgentState.RATE_LIMITED, reason=budget_reason)
+                        return {
+                            "status": "RATE_LIMITED",
+                            "reason": budget_reason,
+                            "scan_id": scan_id,
+                            "requests_completed": changes_detected,
+                        }
                     self.scheduler.record_request()
                     obs = self.adapter.fetch_availability(
                         scan_id=scan_id,
@@ -689,8 +701,14 @@ class AppointmentOrchestrator:
             else:
                 still_uncertain = True
 
-        if not still_uncertain and self.booking_lock.current_owner() is not None:
-            self.booking_lock.release(self.worker_id, force=True, idempotency_key="reconciled")
+        if not still_uncertain:
+            owner = self.booking_lock.current_owner()
+            # Never force-delete a lock: release only if this worker still owns it.
+            # Redis Lua release verifies ownership atomically.
+            if owner == self.worker_id:
+                self.booking_lock.release(
+                    self.worker_id, idempotency_key="reconciled"
+                )
 
         return {
             "status": "BOOKING_UNCERTAIN" if still_uncertain else "RECONCILED",
