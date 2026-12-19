@@ -134,6 +134,15 @@ class EvidenceRecordORM(Base):
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
+class RequestBudgetORM(Base):
+    """Single durable shared hourly budget row; locked during consumption."""
+    __tablename__ = "request_budget"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    request_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class RateLimitEventORM(Base):
     __tablename__ = "rate_limit_events"
 
@@ -443,6 +452,34 @@ class Repository:
                 )
             )
             session.commit()
+
+    def consume_request_budget(self, limit: int, now: datetime | None = None) -> tuple[bool, int]:
+        """Atomically consume one durable shared request token.
+
+        PostgreSQL row locking serializes workers; SQLite serializes the write
+        transaction. A rolling one-hour window starts with the first request.
+        """
+        ref = _as_utc(now or utc_now()) or utc_now()
+        with self.db.session() as session:
+            row = session.scalar(
+                select(RequestBudgetORM).where(RequestBudgetORM.id == 1).with_for_update()
+            )
+            if row is None:
+                row = RequestBudgetORM(id=1, window_started_at=ref, request_count=0)
+                session.add(row)
+                session.flush()
+            started = _as_utc(row.window_started_at) or ref
+            if ref - started >= timedelta(hours=1) or ref < started:
+                row.window_started_at = ref
+                row.request_count = 0
+            if row.request_count >= limit:
+                count = row.request_count
+                session.commit()
+                return False, count
+            row.request_count += 1
+            count = row.request_count
+            session.commit()
+            return True, count
 
     def record_rate_limit_event(self, event: RateLimitEvent) -> None:
         with self.db.session() as session:
