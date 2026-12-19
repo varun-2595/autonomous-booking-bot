@@ -68,7 +68,12 @@ class EvidenceStore:
         appointment_type: AppointmentType | None,
         reason: EvidenceReason,
         content_type: str = "image/png",
+        redacted_verified: bool = False,
     ) -> StoredEvidence:
+        if not redacted_verified:
+            raise ValueError(
+                "Screenshot evidence must be redacted and explicitly verified before storage or notification."
+            )
         if len(raw_bytes) > self.max_bytes:
             raise ValueError(
                 f"Evidence payload exceeds max size ({len(raw_bytes)} > {self.max_bytes} bytes)."
@@ -108,6 +113,7 @@ class EvidenceStore:
             stored_bytes=len(encrypted),
             sent_to_telegram=should_notify,
             captured_at=utc_now(),
+            redacted_verified=True,
         )
         return StoredEvidence(
             record=record,
