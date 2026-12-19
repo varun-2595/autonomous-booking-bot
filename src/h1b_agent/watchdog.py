@@ -44,6 +44,15 @@ class Watchdog:
         self._restart_handlers: dict[str, Callable[[], bool]] = {}
         self._restart_attempts: dict[str, int] = {}
         self._last_window_completed_at: datetime | None = None
+        prior_window = next(
+            (
+                event for event in self.repo.list_audit_events(limit=500, category="watchdog")
+                if event.event_type == "WINDOW_COMPLETED"
+            ),
+            None,
+        )
+        if prior_window is not None:
+            self._last_window_completed_at = _to_utc(prior_window.occurred_at)
         self._alerts: list[str] = []
 
     def register_component(
@@ -59,7 +68,16 @@ class Watchdog:
             None,
         )
         self._heartbeats[name] = _to_utc(prior.occurred_at) if prior else utc_now()
-        self._restart_attempts.setdefault(name, 0)
+        attempts = 0
+        if prior is not None:
+            for event in self.repo.list_audit_events(limit=500, category="watchdog"):
+                if event.actor != name:
+                    continue
+                if event.event_type == "HEARTBEAT":
+                    break
+                if event.event_type == "RESTART_ATTEMPT":
+                    attempts += 1
+        self._restart_attempts[name] = attempts
         if restart_handler is not None:
             self._restart_handlers[name] = restart_handler
 
@@ -75,7 +93,13 @@ class Watchdog:
         )
 
     def mark_window_completed(self, at: datetime | None = None) -> None:
-        self._last_window_completed_at = _to_utc(at or utc_now())
+        completed_at = _to_utc(at or utc_now())
+        self._last_window_completed_at = completed_at
+        self.repo.record_audit(
+            category="watchdog",
+            event_type="WINDOW_COMPLETED",
+            message=f"Monitoring window completed at {completed_at.isoformat()}",
+        )
 
     @property
     def alerts(self) -> list[str]:
