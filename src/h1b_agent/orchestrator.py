@@ -91,7 +91,9 @@ class AppointmentOrchestrator:
             redis_url=settings.redis_url,
             ttl_seconds=settings.booking_lock_ttl_seconds,
         )
-        self.session_monitor = SessionHealthMonitor(self.repo)
+        self.session_monitor = SessionHealthMonitor(
+            self.repo, max_idle_seconds=settings.session_max_idle_seconds
+        )
         self.emergency = EmergencyStopController(
             self.repo, authorized_operators=settings.authorized_operator_ids
         )
