@@ -27,6 +27,7 @@ class ManualSnapshotRequest(BaseModel):
     appointment_type: AppointmentType
     observed_at: datetime = Field(default_factory=utc_now)
     slots: list[Slot] = Field(default_factory=list)
+    screenshot_redacted: bool = False
 
 
 def create_app(
@@ -145,6 +146,7 @@ def create_app(
             observed_at=payload.observed_at,
             slots=payload.slots,
             source="manual-api",
+            screenshot_redacted=payload.screenshot_redacted,
         )
         return orch.ingest_manual_observation(obs)
 
