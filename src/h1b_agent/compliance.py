@@ -52,9 +52,9 @@ class ComplianceGate:
         # Booking is separately controlled by auto_booking_enabled and other gates.
         local_mock = capabilities.is_mock and self.settings.app_env == "development"
         if local_mock:
-            if not local_mock and not self.settings.automated_polling_enabled:
+            if not self.settings.automated_polling_enabled:
                 polling_reasons.append("Mock simulation polling is disabled by configuration.")
-            if not local_mock and not capabilities.supports_automated_polling:
+            if not capabilities.supports_automated_polling:
                 polling_reasons.append("Mock adapter does not support simulated polling.")
             warnings.append("Local mock simulation only; no external portal or account is accessed.")
         if capabilities.is_manual:
@@ -76,10 +76,10 @@ class ComplianceGate:
             polling_reasons.append(msg)
             booking_reasons.append(msg)
 
-        if not self.settings.automated_polling_enabled:
+        if not local_mock and not self.settings.automated_polling_enabled:
             polling_reasons.append("Automated polling is disabled by configuration.")
 
-        if not capabilities.supports_automated_polling:
+        if not local_mock and not capabilities.supports_automated_polling:
             polling_reasons.append(
                 f"Adapter '{capabilities.source_name}' does not support automated polling."
             )
