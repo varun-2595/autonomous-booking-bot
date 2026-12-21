@@ -27,9 +27,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare local-only test token
-        run: cp .env.local.example .env.local
-      - name: Build, test, and exercise the mock container
+      - name: Prepare ephemeral local runtime secrets
+        run: |
+          cp .env.local.example .env.local
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env.local
+          echo "LOCAL_ADMIN_TOKEN=$(openssl rand -hex 32)" >> .env.local
+          echo "H1B_AGENT_EVIDENCE_ENCRYPTION_KEY=$(python -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")" >> .env.local
+      - name: Build, test, and exercise the production-configured manual adapter
         run: bash scripts/local-smoke-test.sh
       - name: Stop local test stack
         if: always()
