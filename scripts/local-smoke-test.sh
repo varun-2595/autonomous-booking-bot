@@ -45,7 +45,7 @@ curl -fsS http://127.0.0.1:8000/docs >/dev/null
 echo "4/4 Local production-runtime stack is healthy."
 echo "API docs: http://127.0.0.1:8000/docs"
 echo "Health:   http://127.0.0.1:8000/health"
-echo "Status:   curl -H 'X-Admin-Token: \$LOCAL_ADMIN_TOKEN' http://127.0.0.1:8000/status"
+echo 'Status:   curl -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN" http://127.0.0.1:8000/status'
 echo "Logs:     docker compose --env-file .env.local -f docker-compose.local.yml logs -f agent"
 echo "Stop:     docker compose --env-file .env.local -f docker-compose.local.yml down"
 echo "Manual observations are ingested at POST /manual/snapshots; the agent does not log into or poll the visa portal."
