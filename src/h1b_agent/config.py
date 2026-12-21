@@ -63,8 +63,9 @@ class Settings(BaseSettings):
     allowed_ofc_locations: list[str] = Field(default_factory=lambda: list(DEFAULT_LOCATIONS))
 
     # Monitoring schedule (community-reported heuristics; strictly gated)
-    priority_window_prep_minutes: list[int] = Field(default_factory=lambda: [23, 53])
+    priority_window_prep_minutes: list[int] = Field(default_factory=list)  # deprecated; no forced login/prep
     priority_window_check_minutes: list[int] = Field(default_factory=lambda: [26, 56])
+    monitoring_tick_seconds: int = Field(default=15, ge=5, le=300)
     random_check_min_interval_seconds: int = Field(default=900, ge=60)
     random_check_max_interval_seconds: int = Field(default=1800, ge=60)
     rate_limit_default_cooldown_seconds: int = Field(default=3600, ge=60)
