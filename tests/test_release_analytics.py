@@ -42,7 +42,7 @@ def test_release_analytics_uses_observation_denominators_and_skips_baseline():
     assert report["added_slots_detected"] == 10
     assert report["prediction_status"] == "ready"
     assert report["priority_26_56"]["checks"] >= 0
-    assert "previous observation" in report["methodology"]
+    assert "previous and detecting check" in report["methodology"]
 
 
 def test_release_analytics_does_not_predict_from_empty_history():
