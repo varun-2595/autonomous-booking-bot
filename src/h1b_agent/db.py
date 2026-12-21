@@ -262,6 +262,29 @@ class Repository:
             stmt = stmt.order_by(desc(AuditEventORM.occurred_at)).limit(limit)
             return list(session.scalars(stmt))
 
+    def list_observations_since(self, since: datetime, limit: int = 10000) -> list[ObservationORM]:
+        with self.db.session() as session:
+            stmt = (
+                select(ObservationORM)
+                .where(ObservationORM.observed_at >= since)
+                .order_by(ObservationORM.observed_at, ObservationORM.id)
+                .limit(limit)
+            )
+            return list(session.scalars(stmt))
+
+    def list_slot_diffs_since(self, since: datetime, limit: int = 10000) -> list[SlotDiffORM]:
+        with self.db.session() as session:
+            stmt = (
+                select(SlotDiffORM)
+                .where(
+                    SlotDiffORM.detected_at >= since,
+                    SlotDiffORM.is_meaningful.is_(True),
+                )
+                .order_by(SlotDiffORM.detected_at, SlotDiffORM.id)
+                .limit(limit)
+            )
+            return list(session.scalars(stmt))
+
     def get_latest_observation(
         self, location: str, appointment_type: AppointmentType
     ) -> AvailabilityObservation | None:
