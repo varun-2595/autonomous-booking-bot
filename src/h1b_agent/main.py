@@ -49,9 +49,11 @@ def build_scheduler(orchestrator: AppointmentOrchestrator) -> BackgroundSchedule
         max_instances=1,
         coalesce=True,
     )
+    # Tick throughout the day. MonitoringScheduler decides whether a randomized
+    # background check or a once-per-hour :26/:56 priority check is due.
     scheduler.add_job(
         orchestrator.run_scheduled_tick,
-        IntervalTrigger(seconds=settings.scan_tick_interval_seconds),
+        IntervalTrigger(seconds=settings.monitoring_tick_seconds),
         id="scheduled_scan_tick",
         replace_existing=True,
         max_instances=1,

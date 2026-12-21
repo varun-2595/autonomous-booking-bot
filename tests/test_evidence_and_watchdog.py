@@ -6,6 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from h1b_agent.evidence import EvidenceStore
+import pytest
 from h1b_agent.models import AppointmentType, EvidenceReason, utc_now
 from h1b_agent.watchdog import Watchdog
 
@@ -15,12 +16,21 @@ def test_evidence_encryption_deduplication_and_retention(tmp_db, tmp_path: Path)
     store = EvidenceStore(repo, base_dir=str(tmp_path / "ev"), retention_days=7)
 
     raw = b"FAKE_PNG_CONTENT_WITHOUT_SECRETS" * 10
+    with pytest.raises(ValueError, match="redacted"):
+        store.store(
+            raw_bytes=raw,
+            scan_id="unsafe",
+            location="New Delhi",
+            appointment_type=AppointmentType.OFC,
+            reason=EvidenceReason.INITIAL_LOCATION_SNAPSHOT,
+        )
     first = store.store(
         raw_bytes=raw,
         scan_id="s1",
         location="New Delhi",
         appointment_type=AppointmentType.OFC,
         reason=EvidenceReason.INITIAL_LOCATION_SNAPSHOT,
+        redacted_verified=True,
     )
     assert first.deduplicated is False
     assert first.should_notify_telegram is True
@@ -37,6 +47,7 @@ def test_evidence_encryption_deduplication_and_retention(tmp_db, tmp_path: Path)
         location="New Delhi",
         appointment_type=AppointmentType.OFC,
         reason=EvidenceReason.MEANINGFUL_CHANGE,
+        redacted_verified=True,
     )
     assert dup.deduplicated is True
     assert dup.should_notify_telegram is False

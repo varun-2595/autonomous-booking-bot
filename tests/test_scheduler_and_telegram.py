@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from h1b_agent.adapters.mock_portal import MockPortalAdapter
 from h1b_agent.db import Database, Repository
@@ -20,21 +21,50 @@ from h1b_agent.scheduler import MonitoringScheduler
 from tests.conftest import future_slot
 
 
-def test_scheduler_gates_windows_and_computes_23_26_53_56(mock_settings) -> None:
+def test_scheduler_runs_all_day_and_prioritizes_26_56(mock_settings) -> None:
     db = Database(mock_settings.database_url)
     db.create_schema()
     scheduler = MonitoringScheduler(mock_settings, Repository(db), rng=random.Random(42))
+    tz = ZoneInfo("Asia/Kolkata")
 
-    anchor = datetime(2027, 1, 1, 10, 0, tzinfo=timezone.utc)
-    assert scheduler.next_actions(now=anchor, polling_permitted=False) == []
+    assert scheduler.due_action(
+        now=datetime(2027, 1, 1, 10, 26, tzinfo=tz),
+        polling_permitted=False,
+    ) is None
 
-    actions = scheduler.next_actions(now=anchor, polling_permitted=True)
-    minutes = [(a.kind, a.run_at.minute) for a in actions if a.kind in ("PREP", "PRIORITY_CHECK")]
-    assert ("PREP", 23) in minutes
-    assert ("PRIORITY_CHECK", 26) in minutes
-    assert ("PREP", 53) in minutes
-    assert ("PRIORITY_CHECK", 56) in minutes
-    assert any(a.kind == "RANDOM_CHECK" for a in actions)
+    first = scheduler.due_action(
+        now=datetime(2027, 1, 1, 10, 0, tzinfo=tz),
+        polling_permitted=True,
+    )
+    assert first is not None and first.kind == "BACKGROUND_CHECK"
+    scheduler.mark_check_executed(first, now=datetime(2027, 1, 1, 10, 0, tzinfo=tz))
+
+    priority = scheduler.due_action(
+        now=datetime(2027, 1, 1, 10, 26, 5, tzinfo=tz),
+        polling_permitted=True,
+    )
+    assert priority is not None and priority.kind == "PRIORITY_CHECK"
+    assert priority.window_key == "2027-01-01T10:26"
+    scheduler.mark_check_executed(priority, now=datetime(2027, 1, 1, 10, 26, 5, tzinfo=tz))
+
+    # The same target minute is only executed once, despite repeated scheduler ticks.
+    assert scheduler.due_action(
+        now=datetime(2027, 1, 1, 10, 26, 20, tzinfo=tz),
+        polling_permitted=True,
+    ) is None
+
+    # Background monitoring continues independently of the priority windows.
+    background = scheduler.due_action(
+        now=datetime(2027, 1, 1, 10, 55, tzinfo=tz),
+        polling_permitted=True,
+    )
+    assert background is not None and background.kind == "BACKGROUND_CHECK"
+
+    next_priority = scheduler.due_action(
+        now=datetime(2027, 1, 1, 10, 56, 5, tzinfo=tz),
+        polling_permitted=True,
+    )
+    assert next_priority is not None and next_priority.kind == "PRIORITY_CHECK"
 
 
 def test_all_eleven_telegram_commands_and_daily_report(mock_settings) -> None:

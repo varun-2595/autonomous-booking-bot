@@ -91,7 +91,9 @@ class AppointmentOrchestrator:
             redis_url=settings.redis_url,
             ttl_seconds=settings.booking_lock_ttl_seconds,
         )
-        self.session_monitor = SessionHealthMonitor(self.repo)
+        self.session_monitor = SessionHealthMonitor(
+            self.repo, max_idle_seconds=settings.session_max_idle_seconds
+        )
         self.emergency = EmergencyStopController(
             self.repo, authorized_operators=settings.authorized_operator_ids
         )
@@ -137,6 +139,10 @@ class AppointmentOrchestrator:
         return self.repo.list_all_latest_slots(self.settings.search_locations)
 
     def get_best_pair(self, now: datetime | None = None) -> AppointmentPair | None:
+        # Do not label a sequence "best/valid" while the official OFC/consular
+        # ordering, gap, and cross-city rules remain unverified.
+        if not self.settings.pairing_rules_verified:
+            return None
         return select_best_pair(self.get_latest_slots(), self.pairing_rules(), now=now)
 
     def get_status(self) -> dict[str, Any]:
@@ -203,6 +209,7 @@ class AppointmentOrchestrator:
                 observation.appointment_type,
                 reason,
                 observation.screenshot_content_type,
+                redacted_verified=observation.screenshot_redacted,
             )
         if diff.is_meaningful:
             self.notifier.notify(
@@ -314,7 +321,18 @@ class AppointmentOrchestrator:
                 if self.emergency.is_stopped():
                     return {"status": "EMERGENCY_STOP", "scan_id": scan_id}
                 try:
-                    self.scheduler.record_request()
+                    # Enforce the request budget immediately before EVERY outbound
+                    # availability call, not once per scan. This prevents a 5x2
+                    # location/type loop from overshooting the configured budget.
+                    allowed, budget_reason = self.scheduler.consume_request()
+                    if not allowed:
+                        self._safe_transition(AgentState.RATE_LIMITED, reason=budget_reason)
+                        return {
+                            "status": "RATE_LIMITED",
+                            "reason": budget_reason,
+                            "scan_id": scan_id,
+                            "requests_completed": changes_detected,
+                        }
                     obs = self.adapter.fetch_availability(
                         scan_id=scan_id,
                         location=location,
@@ -353,6 +371,7 @@ class AppointmentOrchestrator:
                         appt_type,
                         reason,
                         obs.screenshot_content_type,
+                        redacted_verified=obs.screenshot_redacted,
                     )
 
         self.watchdog.mark_window_completed()
@@ -689,8 +708,14 @@ class AppointmentOrchestrator:
             else:
                 still_uncertain = True
 
-        if not still_uncertain and self.booking_lock.current_owner() is not None:
-            self.booking_lock.release(self.worker_id, force=True, idempotency_key="reconciled")
+        if not still_uncertain:
+            owner = self.booking_lock.current_owner()
+            # Never force-delete a lock: release only if this worker still owns it.
+            # Redis Lua release verifies ownership atomically.
+            if owner == self.worker_id:
+                self.booking_lock.release(
+                    self.worker_id, idempotency_key="reconciled"
+                )
 
         return {
             "status": "BOOKING_UNCERTAIN" if still_uncertain else "RECONCILED",
@@ -733,7 +758,18 @@ class AppointmentOrchestrator:
         appointment_type: AppointmentType | None,
         reason: EvidenceReason,
         content_type: str = "image/png",
+        redacted_verified: bool = False,
     ) -> None:
+        if not redacted_verified:
+            self.repo.record_audit(
+                category="evidence",
+                event_type="SCREENSHOT_SKIPPED_UNREDACTED",
+                message=(
+                    f"Skipped screenshot for {location} ({reason.value}); "
+                    "redaction was not explicitly verified."
+                ),
+            )
+            return
         stored = self.evidence.store(
             raw_bytes=raw_bytes,
             scan_id=scan_id,
@@ -741,6 +777,7 @@ class AppointmentOrchestrator:
             appointment_type=appointment_type,
             reason=reason,
             content_type=content_type,
+            redacted_verified=redacted_verified,
         )
         if stored.should_notify_telegram and not stored.deduplicated:
             caption = f"{location} | {appointment_type.value if appointment_type else 'N/A'} | {reason.value}"
@@ -781,14 +818,26 @@ class AppointmentOrchestrator:
         }
 
     def run_scheduled_tick(self) -> dict[str, Any]:
-        """Safe 24x7 scheduler tick; no-op unless permitted polling is active."""
+        """Continuous scheduler tick; run only when a weighted check is due."""
         self.watchdog.heartbeat("scheduler")
         if not self.emergency.can_run():
             return {"status": "skipped", "reason": "paused_or_stopped"}
         report = self.compliance.evaluate(self.adapter.capabilities)
         if not report.polling_permitted:
             return {"status": "skipped", "reason": "compliance_gate_blocked"}
-        return self.run_cycle(attempt_booking=self.settings.auto_booking_enabled)
+        action = self.scheduler.due_action(polling_permitted=True)
+        if action is None:
+            return {"status": "not_due"}
+        try:
+            result = self.run_cycle(attempt_booking=False)
+        finally:
+            # Persist the cadence even if a scan errors, preventing tight retry loops.
+            self.scheduler.mark_check_executed(action)
+        return {
+            **result,
+            "schedule_kind": action.kind,
+            "schedule_note": action.note,
+        }
 
     def _safe_transition(self, target: AgentState, reason: str) -> None:
         try:

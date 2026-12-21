@@ -63,8 +63,9 @@ class Settings(BaseSettings):
     allowed_ofc_locations: list[str] = Field(default_factory=lambda: list(DEFAULT_LOCATIONS))
 
     # Monitoring schedule (community-reported heuristics; strictly gated)
-    priority_window_prep_minutes: list[int] = Field(default_factory=lambda: [23, 53])
+    priority_window_prep_minutes: list[int] = Field(default_factory=list)  # deprecated; no forced login/prep
     priority_window_check_minutes: list[int] = Field(default_factory=lambda: [26, 56])
+    monitoring_tick_seconds: int = Field(default=15, ge=5, le=300)
     random_check_min_interval_seconds: int = Field(default=900, ge=60)
     random_check_max_interval_seconds: int = Field(default=1800, ge=60)
     rate_limit_default_cooldown_seconds: int = Field(default=3600, ge=60)
@@ -95,6 +96,7 @@ class Settings(BaseSettings):
     telegram_bot_token: str | None = None
     telegram_chat_id: str | None = None
     telegram_webhook_secret: str | None = None
+    authorized_telegram_user_ids: list[str] = Field(default_factory=list)
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None
@@ -133,6 +135,16 @@ class Settings(BaseSettings):
         ]
         if prohibited:
             raise ValueError(f"Prohibited automation controls requested: {', '.join(prohibited)}")
+        if self.app_env == "production" and not self.admin_api_token:
+            raise ValueError("admin_api_token is required in production")
+        if self.telegram_bot_token and (
+            not self.telegram_chat_id
+            or not self.telegram_webhook_secret
+            or not self.authorized_telegram_user_ids
+        ):
+            raise ValueError(
+                "Telegram requires chat_id, webhook_secret, and authorized_telegram_user_ids"
+            )
         return self
 
     @property

@@ -88,6 +88,8 @@ class AvailabilityObservation(BaseModel):
     source: str = "manual"
     raw_screenshot: bytes | None = None
     screenshot_content_type: str = "image/png"
+    # Set true only after applicant identifiers, account details, barcodes and tokens are redacted.
+    screenshot_redacted: bool = False
 
 
 class SlotChangeType(str, Enum):

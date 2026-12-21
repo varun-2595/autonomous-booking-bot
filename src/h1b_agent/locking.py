@@ -68,6 +68,8 @@ class InMemoryBookingLock(BookingLock):
         self._held_for_uncertain: bool = False
 
     def _clear_if_expired(self) -> None:
+        if self._held_for_uncertain and not self._has_uncertain_hold():
+            self._held_for_uncertain = False
         if self._owner is not None and self._expires_at is not None:
             if utc_now() >= self._expires_at and not self._held_for_uncertain and not self._has_uncertain_hold():
                 expired_owner = self._owner
@@ -112,9 +114,11 @@ class InMemoryBookingLock(BookingLock):
             self._clear_if_expired()
             if self._owner is None:
                 return False
-            if self._owner != owner_id and not force:
+            # Force is intentionally not an ownership bypass. Recovery must never
+            # delete a lock acquired by a different worker.
+            if self._owner != owner_id:
                 return False
-            if not force and (self._held_for_uncertain or self._has_uncertain_hold()):
+            if self._has_uncertain_hold():
                 self.repo.record_lock_audit(
                     self.lock_name,
                     owner_id,
@@ -125,6 +129,7 @@ class InMemoryBookingLock(BookingLock):
                 raise BookingLockHeldError(
                     "Cannot release booking lock while an uncertain booking remains unresolved."
                 )
+            self._held_for_uncertain = False
             self._owner = None
             self._expires_at = None
             self._held_for_uncertain = False
@@ -193,7 +198,9 @@ class RedisBookingLock(BookingLock):
     def release(
         self, owner_id: str, force: bool = False, idempotency_key: str | None = None
     ) -> bool:
-        if not force and self._has_uncertain_hold():
+        # Even administrative/recovery calls cannot bypass ownership or an
+        # unresolved booking. Reconcile transaction state before releasing.
+        if self._has_uncertain_hold():
             self.repo.record_lock_audit(
                 self.lock_name,
                 owner_id,
@@ -204,12 +211,9 @@ class RedisBookingLock(BookingLock):
             raise BookingLockHeldError(
                 "Cannot release booking lock while an uncertain booking remains unresolved."
             )
-        if force:
-            deleted = bool(self._redis.delete(self.lock_name))  # type: ignore[attr-defined]
-        else:
-            deleted = bool(
-                self._redis.eval(_RELEASE_LUA, 1, self.lock_name, owner_id)  # type: ignore[attr-defined]
-            )
+        deleted = bool(
+            self._redis.eval(_RELEASE_LUA, 1, self.lock_name, owner_id)  # type: ignore[attr-defined]
+        )
         if deleted:
             self.repo.record_lock_audit(
                 self.lock_name,

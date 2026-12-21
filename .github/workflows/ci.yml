@@ -20,3 +20,22 @@ jobs:
           pip install -r requirements.txt pytest pytest-asyncio
       - name: Run test suite
         run: pytest -v
+
+
+  local-container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare ephemeral local runtime secrets
+        run: |
+          cp .env.local.example .env.local
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env.local
+          echo "LOCAL_ADMIN_TOKEN=$(openssl rand -hex 32)" >> .env.local
+          KEY=$(python -c 'import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')
+          echo "H1B_AGENT_EVIDENCE_ENCRYPTION_KEY=$KEY" >> .env.local
+      - name: Build, test, and exercise the production-configured manual adapter
+        run: bash scripts/local-smoke-test.sh
+      - name: Stop local test stack
+        if: always()
+        run: docker compose --env-file .env.local -f docker-compose.local.yml down -v

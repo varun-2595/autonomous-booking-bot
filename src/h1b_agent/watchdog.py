@@ -44,22 +44,64 @@ class Watchdog:
         self._restart_handlers: dict[str, Callable[[], bool]] = {}
         self._restart_attempts: dict[str, int] = {}
         self._last_window_completed_at: datetime | None = None
+        prior_window = next(
+            (
+                event for event in self.repo.list_audit_events(limit=500, category="watchdog")
+                if event.event_type == "WINDOW_COMPLETED"
+            ),
+            None,
+        )
+        if prior_window is not None:
+            self._last_window_completed_at = _to_utc(prior_window.occurred_at)
         self._alerts: list[str] = []
 
     def register_component(
         self, name: str, restart_handler: Callable[[], bool] | None = None
     ) -> None:
-        self._heartbeats[name] = utc_now()
-        self._restart_attempts.setdefault(name, 0)
+        # Restore the most recent heartbeat so a process restart does not erase
+        # evidence of a stalled component.
+        prior = next(
+            (
+                event for event in self.repo.list_audit_events(limit=500, category="watchdog")
+                if event.event_type == "HEARTBEAT" and event.actor == name
+            ),
+            None,
+        )
+        self._heartbeats[name] = _to_utc(prior.occurred_at) if prior else utc_now()
+        attempts = 0
+        if prior is not None:
+            for event in self.repo.list_audit_events(limit=500, category="watchdog"):
+                if event.actor != name:
+                    continue
+                if event.event_type == "HEARTBEAT":
+                    break
+                if event.event_type == "RESTART_ATTEMPT":
+                    attempts += 1
+        self._restart_attempts[name] = attempts
         if restart_handler is not None:
             self._restart_handlers[name] = restart_handler
 
     def heartbeat(self, component: str, at: datetime | None = None) -> None:
-        self._heartbeats[component] = _to_utc(at or utc_now())
+        beat_at = _to_utc(at or utc_now())
+        self._heartbeats[component] = beat_at
         self._restart_attempts[component] = 0
+        self.repo.record_audit(
+            category="watchdog",
+            event_type="HEARTBEAT",
+            actor=component,
+            message=f"Heartbeat at {beat_at.isoformat()}",
+            occurred_at=beat_at,
+        )
 
     def mark_window_completed(self, at: datetime | None = None) -> None:
-        self._last_window_completed_at = _to_utc(at or utc_now())
+        completed_at = _to_utc(at or utc_now())
+        self._last_window_completed_at = completed_at
+        self.repo.record_audit(
+            category="watchdog",
+            event_type="WINDOW_COMPLETED",
+            message=f"Monitoring window completed at {completed_at.isoformat()}",
+            occurred_at=completed_at,
+        )
 
     @property
     def alerts(self) -> list[str]:
@@ -83,6 +125,12 @@ class Watchdog:
             handler = self._restart_handlers.get(name)
             if handler is not None and attempts < self.max_restart_attempts:
                 self._restart_attempts[name] = attempts + 1
+                self.repo.record_audit(
+                    category="watchdog",
+                    event_type="RESTART_ATTEMPT",
+                    actor=name,
+                    message=f"Restart attempt {self._restart_attempts[name]}/{self.max_restart_attempts}",
+                )
                 recovered = False
                 try:
                     recovered = handler()

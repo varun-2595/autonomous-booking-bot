@@ -26,9 +26,15 @@ def hash_session_ref(session_token: str | None) -> str | None:
 class SessionHealthMonitor:
     """Tracks login health, session expiry, navigation state, and auth failures."""
 
-    def __init__(self, repo: Repository, max_failures_before_human: int = 2) -> None:
+    def __init__(
+        self,
+        repo: Repository,
+        max_failures_before_human: int = 2,
+        max_idle_seconds: int = 900,
+    ) -> None:
         self.repo = repo
         self.max_failures_before_human = max_failures_before_human
+        self.max_idle_seconds = max_idle_seconds
         self._status = SessionHealthStatus(authenticated=False)
 
     @property
@@ -40,6 +46,11 @@ class SessionHealthMonitor:
         if not self._status.authenticated:
             return False
         if self._status.requires_human_action:
+            return False
+        if self._status.last_checked_at is None:
+            return False
+        idle_seconds = (ref - _to_utc(self._status.last_checked_at)).total_seconds()
+        if idle_seconds > self.max_idle_seconds:
             return False
         if self._status.expires_at is not None and ref >= _to_utc(self._status.expires_at):
             return False
