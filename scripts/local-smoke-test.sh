@@ -16,7 +16,8 @@ set +a
 compose=(docker compose --env-file .env.local -f docker-compose.local.yml)
 
 echo "1/5 Running the test suite inside the local image..."
-"${compose[@]}" run --rm agent pytest -q
+# Clear service runtime variables so Settings() tests their true defaults.
+"${compose[@]}" run --rm agent env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/root PYTHONPATH=/app/src pytest -q
 
 echo "2/5 Building and starting the isolated mock service..."
 "${compose[@]}" up -d --build
