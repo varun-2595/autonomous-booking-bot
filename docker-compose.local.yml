@@ -1,0 +1,35 @@
+services:
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    restart: unless-stopped
+    environment:
+      H1B_AGENT_APP_ENV: development
+      H1B_AGENT_HOST: 0.0.0.0
+      H1B_AGENT_PORT: 8000
+      H1B_AGENT_TIMEZONE: Asia/Kolkata
+      H1B_AGENT_DATABASE_URL: sqlite:////app/data/local-agent.db
+      H1B_AGENT_PORTAL_ADAPTER: mock
+      H1B_AGENT_AUTOMATED_POLLING_ENABLED: "true"
+      H1B_AGENT_AUTO_BOOKING_ENABLED: "false"
+      H1B_AGENT_MAX_REQUESTS_PER_HOUR: "120"
+      H1B_AGENT_MONITORING_TICK_SECONDS: "15"
+      H1B_AGENT_RANDOM_CHECK_MIN_INTERVAL_SECONDS: "900"
+      H1B_AGENT_RANDOM_CHECK_MAX_INTERVAL_SECONDS: "1800"
+      H1B_AGENT_PRIORITY_WINDOW_CHECK_MINUTES: "[26, 56]"
+      H1B_AGENT_ADMIN_API_TOKEN: ${LOCAL_ADMIN_TOKEN:-local-test-only-change-me}
+      H1B_AGENT_EVIDENCE_DIR: /app/data/evidence
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - local_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+
+volumes:
+  local_data:
