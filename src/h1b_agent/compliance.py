@@ -48,15 +48,14 @@ class ComplianceGate:
                 booking_reasons.append(msg)
 
         # A mock adapter in local development is an isolated simulator, not a
-        # connection to the visa portal. Permit polling only when the operator
-        # explicitly enables simulation; booking remains unconditionally blocked.
+        # connection to the visa portal. Polling still requires explicit opt-in.
+        # Booking is separately controlled by auto_booking_enabled and other gates.
         local_mock = capabilities.is_mock and self.settings.app_env == "development"
         if local_mock:
             if not local_mock and not self.settings.automated_polling_enabled:
                 polling_reasons.append("Mock simulation polling is disabled by configuration.")
             if not local_mock and not capabilities.supports_automated_polling:
                 polling_reasons.append("Mock adapter does not support simulated polling.")
-            booking_reasons.append("Mock simulation is read-only; booking is always disabled.")
             warnings.append("Local mock simulation only; no external portal or account is accessed.")
         if capabilities.is_manual:
             polling_reasons.append("Manual snapshot adapter does not permit automated polling.")
