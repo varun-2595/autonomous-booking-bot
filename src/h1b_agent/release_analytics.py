@@ -139,6 +139,25 @@ def analyze_release_patterns(
             if len(forecast) >= 6:
                 break
 
+    if forecast:
+        prediction_status = "ready"
+        prediction_note = (
+            "Forecasts rank first-detection windows from observed history; they are not "
+            "guaranteed slot-release times."
+        )
+    elif enough_data:
+        prediction_status = "insufficient_stratified_history"
+        prediction_note = (
+            "Overall history threshold is met, but no weekday/hour/five-minute window "
+            "has at least five comparable historical checks. Continue collecting observations."
+        )
+    else:
+        prediction_status = "insufficient_data"
+        prediction_note = (
+            "Insufficient history. Collect at least 100 post-baseline observations and "
+            "10 first-detected slot-addition scans before producing forecasts."
+        )
+
     return {
         "timezone": timezone_name,
         "lookback_days": days,
@@ -159,14 +178,8 @@ def analyze_release_patterns(
         },
         "observed_minute_windows": window_rows,
         "next_24h_candidate_windows": forecast,
-        "prediction_status": "ready" if enough_data else "insufficient_data",
-        "prediction_note": (
-            "Forecasts rank first-detection windows from observed history; they are not "
-            "guaranteed slot-release times."
-            if enough_data else
-            "Insufficient history. Collect at least 100 post-baseline observations and "
-            "10 first-detected slot-addition scans before producing forecasts."
-        ),
+        "prediction_status": prediction_status,
+        "prediction_note": prediction_note,
         "methodology": (
             "Uses added slots between consecutive snapshots, excludes each location/type "
             "baseline snapshot, and divides release detections by checks in each time bucket. "
