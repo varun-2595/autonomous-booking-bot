@@ -187,3 +187,56 @@ docker compose --env-file .env.local -f docker-compose.local.yml down -v
 ```
 
 The future 24×7 server deployment uses the same application and adapter boundary. Moving from local to server means changing deployment secrets, host exposure/TLS, backups, monitoring, and operational ownership—not rewriting the appointment logic. Do not expose the local service publicly; the local Compose profile intentionally binds the API to loopback.
+
+
+## Persistent local Chrome browser
+
+The local Compose stack now includes an always-on Chrome service based on the official
+`selenium/standalone-chrome:latest` image. It includes the current stable Google Chrome
+build available when the image is pulled, a virtual display, VNC, and a browser viewer.
+A small keeper process creates one idle `about:blank` session and checks it every 30
+seconds, reconnecting if Chrome or the WebDriver session crashes.
+
+This is browser infrastructure only. It does not sign in to the visa portal, enter
+credentials/security answers, inspect appointment pages, scrape availability, or book
+appointments. The existing portal compliance gates remain disabled.
+
+### Start / access Chrome on macOS
+
+Run the existing local stack command:
+
+```bash
+docker compose --env-file .env.local -f docker-compose.local.yml up -d --build
+```
+
+- **Visible browser:** open `http://127.0.0.1:7900` (noVNC; local machine only).
+- **WebDriver endpoint:** `http://127.0.0.1:4444` (local machine only).
+- **Chrome status:** `http://127.0.0.1:4444/status`.
+
+The browser and keeper use `restart: unless-stopped`. Docker restarts them after a
+container/daemon restart while Docker Desktop is running. To refresh to the newest
+stable Chrome image published upstream:
+
+```bash
+docker compose --env-file .env.local -f docker-compose.local.yml pull chrome
+docker compose --env-file .env.local -f docker-compose.local.yml up -d --force-recreate chrome browser-keeper
+```
+
+To inspect browser health and logs:
+
+```bash
+docker compose --env-file .env.local -f docker-compose.local.yml ps
+docker compose --env-file .env.local -f docker-compose.local.yml logs -f chrome browser-keeper
+```
+
+To stop the browser only:
+
+```bash
+docker compose --env-file .env.local -f docker-compose.local.yml stop browser-keeper chrome
+```
+
+Both browser ports are deliberately bound to `127.0.0.1`; do not change this to
+`0.0.0.0` or expose the noVNC/WebDriver endpoints publicly. The noVNC viewer has no
+password because it is loopback-only. Keep Docker Desktop running and prevent the Mac
+from sleeping if you need the browser to remain available continuously. A local Mac
+cannot provide 24×7 uptime while powered off, asleep, or disconnected from power/network.
