@@ -54,7 +54,7 @@ flowchart TD
 - **F. Distributed Booking Lock** (`locking.py`): Redis `SET NX EX` + Lua-atomic release (with thread-safe local fallback), audit log table, and refusal to release while `BOOKING_UNCERTAIN` remains unresolved.
 - **Deterministic Optimizer** (`optimizer.py`): Pure rule engine (no LLM): (1) earliest valid Consular slot, (2) earliest compatible OFC slot, (3) same-centre tie-breaker; configurable ordering, gap bounds, horizon (default 60 days), and location allow-lists.
 - **Encrypted Evidence Store** (`evidence.py`): `zlib` compression + Fernet authenticated encryption + SHA-256 deduplication + retention pruning + policy gating (initial location snapshot, meaningful change, failures, and confirmation proof only).
-- **Monitoring Scheduler** (`scheduler.py`): Minute `23/26` and `53/56` heuristic windows + bounded randomized intervals, **strictly gated** behind `polling_permitted`, hourly request budget, and hard rate-limit cooldowns.
+- **Monitoring Scheduler** (`scheduler.py`): All-day randomized background checks (default 15–30 minutes) plus once-per-hour priority checks during `:26` and `:56`, **strictly gated** behind `polling_permitted`, hourly request budget, and hard rate-limit cooldowns. No special `:23`/`:53` login preparation is scheduled.
 - **Notifications & Commands** (`notifications.py`): Telegram Bot API + SMTP email with deduplication and secret redaction, daily **23:59 `Asia/Kolkata`** report, and commands `/status`, `/slots`, `/best`, `/screenshots`, `/rate`, `/history`, `/report`, `/health`, `/pause`, `/resume`, `/stop`.
 - **FastAPI Admin & Health API** (`api.py`): `/health`, `/status`, `/slots`, `/best`, `/screenshots`, `/rate`, `/history`, `/report`, `/manual/snapshots`, `/scan`, `/pause`, `/resume`, `/stop`.
 
@@ -64,7 +64,7 @@ This service is designed to run continuously on a cloud host (e.g., AWS EC2/ECS,
 
 - **Lifespan-managed 24x7 scheduler (`main.py`):** `uvicorn h1b_agent.main:create_cloud_app --factory` starts APScheduler inside FastAPI's lifespan for:
   - `watchdog_check` (default every 60s) with notification escalation
-  - `scheduled_scan_tick` (default every 60s; safe no-op unless `ComplianceGate` permits polling)
+  - `scheduled_scan_tick` (default 15-second scheduler tick; actual scans occur on randomized all-day intervals or priority `:26`/`:56` windows, and remain a safe no-op unless `ComplianceGate` permits polling)
   - `daily_report_ist` (23:59 `Asia/Kolkata`)
   - `evidence_retention_prune` (daily 03:15 `Asia/Kolkata`)
 - **Telegram webhook (`POST /telegram/webhook`):** Handles all 11 commands over HTTPS on 24x7 servers without polling conflicts; verifies `X-Telegram-Bot-Api-Secret-Token` and restricts access to `H1B_AGENT_TELEGRAM_CHAT_ID`.
