@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
+import uuid
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from h1b_agent.config import Settings
+from h1b_agent.adapters.mock_portal import MockPortalAdapter
+from h1b_agent.release_analytics import analyze_release_patterns
 from h1b_agent.emergency_stop import UnauthorizedControlError
 from h1b_agent.models import AppointmentType, AvailabilityObservation, Slot, utc_now
 from h1b_agent.notifications import TelegramCommandHandler, build_daily_report
@@ -136,6 +139,64 @@ def create_app(
     @app.get("/report", dependencies=[Depends(require_admin)])
     def report() -> dict[str, Any]:
         return build_daily_report(orch).model_dump(mode="json")
+
+    @app.get("/analytics/release-patterns", dependencies=[Depends(require_admin)])
+    def release_patterns(days: int = Query(default=30, ge=1, le=365)) -> dict[str, Any]:
+        since = utc_now() - timedelta(days=days)
+        observations = orch.repo.list_observations_since(since)
+        diffs = orch.repo.list_slot_diffs_since(since)
+        return analyze_release_patterns(
+            observations=observations,
+            diffs=diffs,
+            timezone_name=cfg.timezone,
+            days=days,
+        )
+
+    def require_local_mock() -> MockPortalAdapter:
+        if cfg.app_env != "development" or not isinstance(orch.adapter, MockPortalAdapter):
+            raise HTTPException(status_code=404, detail="Local mock tools are disabled")
+        return orch.adapter
+
+    @app.post("/dev/demo/seed", dependencies=[Depends(require_admin)])
+    def seed_demo_slots() -> dict[str, Any]:
+        adapter = require_local_mock()
+        seeded = 0
+        now = utc_now()
+        for index, location in enumerate(cfg.search_locations):
+            for appt_type in (AppointmentType.OFC, AppointmentType.CONSULAR):
+                days_ahead = 25 if appt_type == AppointmentType.OFC else 29
+                slot = Slot(
+                    location=location,
+                    appointment_type=appt_type,
+                    start_time=now + timedelta(days=days_ahead, hours=index),
+                    slot_id=f"local-demo-{location}-{appt_type.value}",
+                )
+                adapter.set_slots(location, appt_type, [slot])
+                seeded += 1
+        return {
+            "status": "seeded",
+            "adapter": "mock-only",
+            "locations": cfg.search_locations,
+            "slot_groups": seeded,
+            "booking_enabled": False,
+        }
+
+    @app.post("/dev/demo/release", dependencies=[Depends(require_admin)])
+    def simulate_slot_release() -> dict[str, Any]:
+        adapter = require_local_mock()
+        slot = Slot(
+            location="Chennai",
+            appointment_type=AppointmentType.OFC,
+            start_time=utc_now() + timedelta(days=18),
+            slot_id=f"local-demo-release-{uuid.uuid4().hex[:10]}",
+        )
+        adapter.add_slot(slot)
+        return {
+            "status": "synthetic_release_added",
+            "adapter": "mock-only",
+            "slot": slot.model_dump(mode="json"),
+            "next_step": "POST /scan to detect the synthetic addition",
+        }
 
     @app.post("/manual/snapshots", dependencies=[Depends(require_admin)])
     def ingest_manual_snapshot(payload: ManualSnapshotRequest) -> dict[str, Any]:
