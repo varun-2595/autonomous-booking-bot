@@ -42,10 +42,27 @@ python -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["adapter"] == "m
 curl -fsS "http://127.0.0.1:8000/analytics/release-patterns?days=30" "${headers[@]}" >/dev/null
 curl -fsS http://127.0.0.1:8000/docs >/dev/null
 
-echo "4/4 Local production-runtime stack is healthy."
+echo "4/5 Waiting for the persistent Chrome session..."
+for attempt in $(seq 1 60); do
+  if curl -fsS http://127.0.0.1:4444/status >/dev/null \
+    && curl -fsS http://127.0.0.1:7900/ >/dev/null \
+    && "${compose[@]}" logs browser-keeper 2>&1 | grep -q "Chrome session is running"; then
+    break
+  fi
+  if [[ "$attempt" -eq 60 ]]; then
+    "${compose[@]}" logs chrome browser-keeper
+    exit 1
+  fi
+  sleep 2
+done
+
+echo "Verified Chrome WebDriver, noVNC viewer, and persistent blank browser session."
+echo "5/5 Local production-runtime stack is healthy."
 echo "API docs: http://127.0.0.1:8000/docs"
 echo "Health:   http://127.0.0.1:8000/health"
 echo 'Status:   curl -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN" http://127.0.0.1:8000/status'
-echo "Logs:     docker compose --env-file .env.local -f docker-compose.local.yml logs -f agent"
+echo "Browser:  http://127.0.0.1:7900 (noVNC viewer)"
+echo "WebDriver: http://127.0.0.1:4444"
+echo "Logs:     docker compose --env-file .env.local -f docker-compose.local.yml logs -f agent chrome browser-keeper"
 echo "Stop:     docker compose --env-file .env.local -f docker-compose.local.yml down"
 echo "Manual observations are ingested at POST /manual/snapshots; the agent does not log into or poll the visa portal."
