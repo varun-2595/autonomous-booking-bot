@@ -4,7 +4,7 @@ A deterministic, compliance-gated appointment monitoring, pairing optimization, 
 
 > **Important Compliance Finding (Gates #1 & #2):**  
 > As of this build, **`usvisascheduling.com` / USTravelDocs Terms of Use explicitly prohibit automated access, bots, crawlers, scripts, and unauthorized browser extensions**. Automated activity triggers `Access Limitation` blocks (24 hours to weeks) and risks appointment cancellation.  
-> Accordingly, this repository **intentionally omits any live `usvisascheduling.com` browser automation, login scripting, scraping, stealth, CAPTCHA/MFA bypass, fingerprint spoofing, proxy/IP rotation, or rate-limit evasion**. By default it runs in safe **`manual` snapshot mode** (human-in-the-loop), plus a **`mock` simulator** for end-to-end verification of all orchestration, safety, and recovery flows.
+> Accordingly, this repository **intentionally omits any live `usvisascheduling.com` browser automation, login scripting, scraping, stealth, CAPTCHA/MFA bypass, fingerprint spoofing, proxy/IP rotation, or rate-limit evasion**. The actual application runs in safe **`manual` snapshot mode** (human-in-the-loop). A separate **`mock` simulator** is retained only for isolated unit/integration tests; it is not the local deployment or source of appointment data.
 
 ## Architecture Overview
 
@@ -36,7 +36,7 @@ flowchart TD
 |------|-------------|----------------|
 | 1 | Verify official portal terms & automation restrictions | **BLOCKED for live automation** — `usvisascheduling.com` prohibits bots/scripts/extensions |
 | 2 | Confirm permitted availability source & booking interface | **Manual mode only** (`ManualSnapshotAdapter`) + `MockPortalAdapter` for tests; `AuthorizedBrowserProvider` interface left unimplemented |
-| 3 | Validate official appointment pairing & location rules | Verified as configurable defaults: OFC precedes Consular, tied pair, cross-city allowed where portal permits (hub concentration varies live) |
+| 3 | Validate official appointment pairing & location rules | **Not yet verified** — pairing and cross-city rules remain configuration only; booking stays disabled until confirmed from official applicant guidance |
 | 4 | Configure credentials securely | `EnvSecretsProvider` + `AwsSecretsManagerProvider` + automatic `structlog` redaction processor |
 | 5 | Test read-only login and availability discovery | Covered via `ManualSnapshotAdapter` & `MockPortalAdapter` |
 | 6 | Test slot change detection, session recovery, watchdog | Verified in `pytest` suite |
@@ -109,29 +109,81 @@ Screenshot evidence is fail-closed: it is neither stored nor sent to Telegram un
 
 Session idle timeout is enforced. Watchdog heartbeats, completed-window markers, and restart-attempt audit events are persisted. Automatic component restart handlers are still not wired, so watchdog alerts require operator intervention. Booking lock release always verifies the owner and cannot bypass unresolved transactions, including through the legacy `force` argument.
 
-These changes do not introduce live portal access. The manual/mock adapter boundary and all existing compliance gates remain in place.
+These changes do not introduce live portal access. The production runtime uses `ManualSnapshotAdapter`; `MockPortalAdapter` is restricted to tests and development-only demo routes. All compliance gates remain fail-closed.
 
 
-## Local simulation deployment (no visa portal access)
+## Local production-runtime deployment (manual portal interaction)
 
-Use the local-only Compose stack to exercise the scheduler, slot change detection, history analytics, and API. It uses SQLite and `MockPortalAdapter`; it does not log into or contact a visa portal. Automated booking is hard-disabled in this local profile.
+The local deployment is the **same production application runtime intended for the later 24×7 server**, not a mock-agent profile. It runs the real FastAPI app, PostgreSQL, Redis, persistent evidence storage, scheduler/watchdog, optimizer, history/analytics, and notification integrations. It binds to `127.0.0.1` only and uses the production `ManualSnapshotAdapter`.
+
+The portal interaction remains human-in-the-loop: sign in and inspect appointment availability yourself in the official portal, then submit the observed OFC/consular slots to `POST /manual/snapshots`. The agent persists the observation, detects changes, recomputes the best currently compatible pair under the configured rules, and sends configured alerts. It does **not** automate portal login, scrape pages, or poll the portal. Automated booking is disabled. If an official permitted API or written authorization becomes available, a separate adapter can be added behind the existing compliance gates; do not flip the current flags merely to enable automation.
+
+### Start locally on macOS
 
 ```bash
 cp .env.local.example .env.local
-# Edit .env.local and set a long LOCAL_ADMIN_TOKEN.
+# Generate a URL-safe PostgreSQL password:
+openssl rand -hex 24
+# Generate the evidence encryption key:
+python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
+# Generate the admin API token:
+openssl rand -hex 32
+# Put the generated values into .env.local, then:
 bash scripts/local-smoke-test.sh
 ```
 
-Authenticate admin requests with `X-Admin-Token: $LOCAL_ADMIN_TOKEN`. Seed synthetic slots and test one simulated release:
+The script runs the full test suite in the same application image, builds and starts PostgreSQL + Redis + the production-configured manual adapter, verifies authenticated status and analytics endpoints, and leaves the stack running. It does not seed fake appointment slots or fabricate release history.
 
-```bash
-curl -X POST http://127.0.0.1:8000/dev/demo/seed -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN"
-curl -X POST http://127.0.0.1:8000/scan -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN"
-curl -X POST http://127.0.0.1:8000/dev/demo/release -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN"
-curl -X POST http://127.0.0.1:8000/scan -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN"
-curl "http://127.0.0.1:8000/analytics/release-patterns?days=30" -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN"
+- API docs: `http://127.0.0.1:8000/docs`
+- Health: `http://127.0.0.1:8000/health`
+- Authenticated status: `GET /status` with `X-Admin-Token`
+- Manual observation ingestion: `POST /manual/snapshots`
+- Slot history: `GET /history`
+- Timing analysis: `GET /analytics/release-patterns?days=30`
+
+Example manual snapshot payload (replace with the actual values observed in the portal; timestamps must include a timezone):
+
+```json
+{
+  "scan_id": "manual-2026-12-21-chennai-ofc-001",
+  "location": "Chennai",
+  "appointment_type": "OFC",
+  "observed_at": "2026-12-21T14:26:00+05:30",
+  "slots": [
+    {
+      "location": "Chennai",
+      "appointment_type": "OFC",
+      "start_time": "2027-01-15T09:00:00+05:30"
+    }
+  ]
+}
 ```
 
-The scheduler ticks every 15 seconds, runs randomized background checks every 15–30 minutes, and gives additional priority to once-per-hour :26 and :56 windows. It does not perform a special :23/:53 login. These timings are only a testable heuristic; real portal login automation remains disabled. The local profile uses a higher request budget because it talks only to the in-process simulator; do not copy that budget to any real service.
+Submit it with:
 
-Slot timing analytics use the timestamp at which a new slot was first observed, not the unknown true release time. They compare detections against the number of checks in each five-minute bucket to reduce sampling-cadence bias. Forecasts remain disabled until at least 100 post-baseline observations and 10 addition-detection scans exist. No historical data is fabricated; the local database starts empty.
+```bash
+curl -X POST http://127.0.0.1:8000/manual/snapshots \
+  -H "Content-Type: application/json" \
+  -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN" \
+  --data @snapshot.json
+```
+
+Submit separate observations for each location and appointment type. Do not include passwords, OTPs, security answers, session cookies, barcodes, or unredacted screenshots. The first snapshot establishes a baseline; subsequent genuine observations provide the history used for slot-change analysis. The analytics report first-detection time, not the unknowable exact release time, and withholds predictions until there is sufficient repeated history.
+
+### Operations
+
+```bash
+# Follow logs
+docker compose --env-file .env.local -f docker-compose.local.yml logs -f agent
+
+# Stop services (preserves PostgreSQL, Redis, and evidence volumes)
+docker compose --env-file .env.local -f docker-compose.local.yml down
+
+# Start again
+docker compose --env-file .env.local -f docker-compose.local.yml up -d
+
+# Destructive: also deletes all local database/history/evidence volumes
+docker compose --env-file .env.local -f docker-compose.local.yml down -v
+```
+
+The future 24×7 server deployment uses the same application and adapter boundary. Moving from local to server means changing deployment secrets, host exposure/TLS, backups, monitoring, and operational ownership—not rewriting the appointment logic. Do not expose the local service publicly; the local Compose profile intentionally binds the API to loopback.
