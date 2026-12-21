@@ -84,6 +84,45 @@ services:
       start_period: 20s
       retries: 5
 
+
+  # Local Chrome browser. The official Selenium image bundles current stable Chrome.
+  # Both interfaces are intentionally bound to loopback, not the LAN/public internet.
+  chrome:
+    image: selenium/standalone-chrome:latest
+    restart: unless-stopped
+    shm_size: 2gb
+    environment:
+      SE_NODE_MAX_SESSIONS: "1"
+      SE_NODE_SESSION_TIMEOUT: "86400"
+      SE_VNC_NO_PASSWORD: "1"
+      SE_START_XVFB: "true"
+      SE_START_VNC: "true"
+      SE_START_NO_VNC: "true"
+    ports:
+      - "127.0.0.1:4444:4444"
+      - "127.0.0.1:7900:7900"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:4444/status | grep -q ready"]
+      interval: 15s
+      timeout: 5s
+      start_period: 45s
+      retries: 10
+
+  # Creates one blank Chrome session and keeps it responsive continuously.
+  # It intentionally performs no portal navigation or authentication.
+  browser-keeper:
+    build:
+      context: .
+      dockerfile: Dockerfile.browser-keeper
+    restart: unless-stopped
+    environment:
+      SELENIUM_URL: http://chrome:4444
+      BROWSER_RETRY_SECONDS: "10"
+      BROWSER_HEARTBEAT_SECONDS: "30"
+    depends_on:
+      chrome:
+        condition: service_healthy
+
 volumes:
   local_pgdata:
   local_redisdata:
