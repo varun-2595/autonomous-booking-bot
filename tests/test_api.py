@@ -19,6 +19,7 @@ def test_api_manual_mode_workflow_and_auth_controls(tmp_path: Path) -> None:
         evidence_dir=str(tmp_path / "evidence"),
         authorized_operator_ids=["admin-1"],
         admin_api_token="secret-admin-token",
+        pairing_rules_verified=True,
     )
     app = create_app(settings=settings)
     client = TestClient(app)
@@ -143,3 +144,34 @@ def test_telegram_webhook_and_cloud_lifespan(tmp_path: Path) -> None:
         tick_res = orch.run_scheduled_tick()
         assert tick_res["status"] == "skipped"
         assert tick_res["reason"] == "compliance_gate_blocked"
+
+def test_best_pair_is_withheld_until_official_pairing_rules_are_verified(tmp_path: Path) -> None:
+    settings = Settings(
+        portal_adapter="manual",
+        database_url=f"sqlite:///{tmp_path / 'unverified-pairing.db'}",
+        evidence_dir=str(tmp_path / "evidence"),
+        admin_api_token="secret-admin-token",
+        pairing_rules_verified=False,
+    )
+    client = TestClient(create_app(settings=settings))
+    headers = {"X-Admin-Token": "secret-admin-token"}
+    ofc = future_slot("Chennai", AppointmentType.OFC, days_ahead=5, hour=9)
+    consular = future_slot("Chennai", AppointmentType.CONSULAR, days_ahead=8, hour=10)
+
+    for appointment_type, slot in (
+        ("OFC", ofc),
+        ("CONSULAR", consular),
+    ):
+        response = client.post(
+            "/manual/snapshots",
+            headers=headers,
+            json={
+                "location": "Chennai",
+                "appointment_type": appointment_type,
+                "slots": [slot.model_dump(mode="json")],
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["best_pair"] is None
+
+    assert client.get("/best", headers=headers).json()["best_pair"] is None
