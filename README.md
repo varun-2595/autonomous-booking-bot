@@ -110,3 +110,32 @@ Screenshot evidence is fail-closed: it is neither stored nor sent to Telegram un
 Session idle timeout is enforced. Watchdog heartbeats, completed-window markers, and restart-attempt audit events are persisted. Automatic component restart handlers are still not wired, so watchdog alerts require operator intervention. Booking lock release always verifies the owner and cannot bypass unresolved transactions, including through the legacy `force` argument.
 
 These changes do not introduce live portal access. The manual/mock adapter boundary and all existing compliance gates remain in place.
+
+
+## Local simulation deployment (no visa portal access)
+
+Use the local-only Compose stack to exercise the scheduler, slot change detection, history analytics, and API. It uses SQLite and `MockPortalAdapter`; it does not log into or contact a visa portal. Automated booking is hard-disabled in this local profile.
+
+```bash
+cp .env.local.example .env.local
+# Optional: set LOCAL_ADMIN_TOKEN in .env.local, then export it in your shell.
+export LOCAL_ADMIN_TOKEN="replace-with-a-long-local-test-token"
+docker compose --env-file .env.local -f docker-compose.local.yml build
+docker compose --env-file .env.local -f docker-compose.local.yml run --rm agent pytest -q
+docker compose --env-file .env.local -f docker-compose.local.yml up -d
+curl http://127.0.0.1:8000/health
+```
+
+Authenticate admin requests with `X-Admin-Token: $LOCAL_ADMIN_TOKEN`. Seed synthetic slots and test one simulated release:
+
+```bash
+curl -X POST http://127.0.0.1:8000/dev/demo/seed -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN"
+curl -X POST http://127.0.0.1:8000/scan -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN"
+curl -X POST http://127.0.0.1:8000/dev/demo/release -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN"
+curl -X POST http://127.0.0.1:8000/scan -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN"
+curl "http://127.0.0.1:8000/analytics/release-patterns?days=30" -H "X-Admin-Token: $LOCAL_ADMIN_TOKEN"
+```
+
+The scheduler ticks every 15 seconds, runs randomized background checks every 15–30 minutes, and gives additional priority to once-per-hour :26 and :56 windows. It does not perform a special :23/:53 login. These timings are only a testable heuristic; real portal login automation remains disabled. The local profile uses a higher request budget because it talks only to the in-process simulator; do not copy that budget to any real service.
+
+Slot timing analytics use the timestamp at which a new slot was first observed, not the unknown true release time. They compare detections against the number of checks in each five-minute bucket to reduce sampling-cadence bias. Forecasts remain disabled until at least 100 post-baseline observations and 10 addition-detection scans exist. No historical data is fabricated; the local database starts empty.
