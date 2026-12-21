@@ -20,3 +20,17 @@ jobs:
           pip install -r requirements.txt pytest pytest-asyncio
       - name: Run test suite
         run: pytest -v
+
+
+  local-container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare local-only test token
+        run: cp .env.local.example .env.local
+      - name: Build, test, and exercise the mock container
+        run: bash scripts/local-smoke-test.sh
+      - name: Stop local test stack
+        if: always()
+        run: docker compose --env-file .env.local -f docker-compose.local.yml down -v
