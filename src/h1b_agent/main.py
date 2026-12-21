@@ -53,11 +53,7 @@ def build_scheduler(orchestrator: AppointmentOrchestrator) -> BackgroundSchedule
     # background check or a once-per-hour :26/:56 priority check is due.
     scheduler.add_job(
         orchestrator.run_scheduled_tick,
-        CronTrigger(
-            minute=",".join(str(m) for m in settings.priority_window_check_minutes),
-            second=0,
-            timezone=settings.tz,
-        ),
+        IntervalTrigger(seconds=settings.monitoring_tick_seconds),
         id="scheduled_scan_tick",
         replace_existing=True,
         max_instances=1,
