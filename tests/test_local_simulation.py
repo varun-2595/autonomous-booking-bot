@@ -29,6 +29,7 @@ def test_mock_simulation_cannot_bypass_production_portal_gates(tmp_path):
         portal_adapter="mock",
         automated_polling_enabled=True,
         auto_booking_enabled=False,
+        admin_api_token="prod-mock-test-token",
         database_url=f"sqlite:///{tmp_path / 'prod-mock.db'}",
     )
     report = ComplianceGate(settings).evaluate(MockPortalAdapter().capabilities)
