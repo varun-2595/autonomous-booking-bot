@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt "pytest>=8.0.0"
+RUN pip install --no-cache-dir -r requirements.txt "pytest>=8.0.0" "pytest-asyncio>=0.23.0"
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY tests ./tests
