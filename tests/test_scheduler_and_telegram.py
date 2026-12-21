@@ -55,7 +55,7 @@ def test_scheduler_runs_all_day_and_prioritizes_26_56(mock_settings) -> None:
 
     # Background monitoring continues independently of the priority windows.
     background = scheduler.due_action(
-        now=datetime(2027, 1, 1, 10, 50, tzinfo=tz),
+        now=datetime(2027, 1, 1, 10, 55, tzinfo=tz),
         polling_permitted=True,
     )
     assert background is not None and background.kind == "BACKGROUND_CHECK"
