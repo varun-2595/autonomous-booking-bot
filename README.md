@@ -118,12 +118,8 @@ Use the local-only Compose stack to exercise the scheduler, slot change detectio
 
 ```bash
 cp .env.local.example .env.local
-# Optional: set LOCAL_ADMIN_TOKEN in .env.local, then export it in your shell.
-export LOCAL_ADMIN_TOKEN="replace-with-a-long-local-test-token"
-docker compose --env-file .env.local -f docker-compose.local.yml build
-docker compose --env-file .env.local -f docker-compose.local.yml run --rm agent pytest -q
-docker compose --env-file .env.local -f docker-compose.local.yml up -d
-curl http://127.0.0.1:8000/health
+# Edit .env.local and set a long LOCAL_ADMIN_TOKEN.
+bash scripts/local-smoke-test.sh
 ```
 
 Authenticate admin requests with `X-Admin-Token: $LOCAL_ADMIN_TOKEN`. Seed synthetic slots and test one simulated release:
