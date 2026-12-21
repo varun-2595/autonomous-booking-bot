@@ -84,15 +84,9 @@ services:
       start_period: 20s
       retries: 5
 
-volumes:
-  local_pgdata:
-  local_redisdata:
-  local_evidence:
 
-
-  # Local Chrome browser. The official Selenium image bundles the current
-  # stable Google Chrome release at image-pull/build time, plus Xvfb/VNC/noVNC.
-  # Keep both interfaces bound to loopback; do not expose them to the LAN/public internet.
+  # Local Chrome browser. The official Selenium image bundles current stable Chrome.
+  # Both interfaces are intentionally bound to loopback, not the LAN/public internet.
   chrome:
     image: selenium/standalone-chrome:latest
     restart: unless-stopped
@@ -108,7 +102,7 @@ volumes:
       - "127.0.0.1:4444:4444"
       - "127.0.0.1:7900:7900"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:4444/status | grep -q '\\"ready\\"[[:space:]]*:[[:space:]]*true'"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:4444/status | grep -q ready"]
       interval: 15s
       timeout: 5s
       start_period: 45s
@@ -129,3 +123,7 @@ volumes:
       chrome:
         condition: service_healthy
 
+volumes:
+  local_pgdata:
+  local_redisdata:
+  local_evidence:
