@@ -64,6 +64,13 @@ class MockPortalAdapter(PortalAdapter):
     def set_slots(self, location: str, appointment_type: AppointmentType, slots: list[Slot]) -> None:
         self._slots[(location, appointment_type)] = list(slots)
 
+    def add_slot(self, slot: Slot) -> None:
+        """Add a synthetic slot to the simulator for local change-detection tests."""
+        key = (slot.location, slot.appointment_type)
+        current = self._slots.setdefault(key, [])
+        if not any(existing.canonical_key == slot.canonical_key for existing in current):
+            current.append(slot)
+
     def inject_rate_limit(self, retry_after_seconds: int = 120) -> None:
         self._inject_rate_limit = RateLimitError(
             "Simulated HTTP 429 rate limit",
