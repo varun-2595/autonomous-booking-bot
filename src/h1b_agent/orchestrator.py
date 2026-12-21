@@ -814,14 +814,26 @@ class AppointmentOrchestrator:
         }
 
     def run_scheduled_tick(self) -> dict[str, Any]:
-        """Safe 24x7 scheduler tick; no-op unless permitted polling is active."""
+        """Continuous scheduler tick; run only when a weighted check is due."""
         self.watchdog.heartbeat("scheduler")
         if not self.emergency.can_run():
             return {"status": "skipped", "reason": "paused_or_stopped"}
         report = self.compliance.evaluate(self.adapter.capabilities)
         if not report.polling_permitted:
             return {"status": "skipped", "reason": "compliance_gate_blocked"}
-        return self.run_cycle(attempt_booking=self.settings.auto_booking_enabled)
+        action = self.scheduler.due_action(polling_permitted=True)
+        if action is None:
+            return {"status": "not_due"}
+        try:
+            result = self.run_cycle(attempt_booking=False)
+        finally:
+            # Persist the cadence even if a scan errors, preventing tight retry loops.
+            self.scheduler.mark_check_executed(action)
+        return {
+            **result,
+            "schedule_kind": action.kind,
+            "schedule_note": action.note,
+        }
 
     def _safe_transition(self, target: AgentState, reason: str) -> None:
         try:
