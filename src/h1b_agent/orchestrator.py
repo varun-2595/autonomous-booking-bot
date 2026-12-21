@@ -139,6 +139,10 @@ class AppointmentOrchestrator:
         return self.repo.list_all_latest_slots(self.settings.search_locations)
 
     def get_best_pair(self, now: datetime | None = None) -> AppointmentPair | None:
+        # Do not label a sequence "best/valid" while the official OFC/consular
+        # ordering, gap, and cross-city rules remain unverified.
+        if not self.settings.pairing_rules_verified:
+            return None
         return select_best_pair(self.get_latest_slots(), self.pairing_rules(), now=now)
 
     def get_status(self) -> dict[str, Any]:
